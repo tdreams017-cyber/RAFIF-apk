@@ -1,0 +1,19 @@
+<resources>
+    <string name="brand_tagline">Her World. Her Style.</string>
+    <string name="brand_ar">رَفِيف</string>
+    <string name="brand_en">RAFIF</string>
+    <string name="sign_in_google">المتابعة باستخدام Google</string>
+    <string name="loading">جاري التحميل...</string>
+    <string name="error_generic">حدث خطأ غير متوقع</string>
+    <string name="currency_iqd">د.ع</string>
+    <string name="app_role_customer">تطبيق الزبونة</string>
+    <string name="app_role_admin">تطبيق الإدارة</string>
+    <string name="app_role_captain">تطبيق الكابتن</string>
+    <string name="cd_brand_logo">شعار رفيف</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_search">بحث</string>
+    <string name="cd_favorite">إضافة للمفضلة</string>
+    <string name="cd_cart">السلة</string>
+    <string name="cd_notifications">الإشعارات</string>
+    <string name="cd_profile">الملف الشخصي</string>
+</resources>

@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "RAFIF user profile storing account details, loyalty points, language preference, and status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "loyaltyPoints": { "type": "integer" },
+        "preferredLang": { "type": "string", "enum": ["ar", "en"] },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "loyaltyPoints", "preferredLang", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "Address": {
+      "title": "Address",
+      "description": "Customer delivery address inside /users/{userId}/addresses.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "city": { "type": "string" },
+        "district": { "type": "string" },
+        "street": { "type": "string" },
+        "landmark": { "type": "string" },
+        "phone": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "primaryAddress": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "city", "district", "street", "phone", "primaryAddress", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Dynamic RAFIF commerce category managed from Admin, supporting optional parentId for subcategories.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "parentId": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "visible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "nameEn", "iconKey", "imageKey", "sortOrder", "visible", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Women's commerce product priced in Iraqi Dinar (IQD).",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "descriptionAr": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "priceIqd": { "type": "integer" },
+        "originalPriceIqd": { "type": "integer" },
+        "discountPercent": { "type": "integer" },
+        "stock": { "type": "integer" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "galleryKeys": { "type": "array" },
+        "sizes": { "type": "array" },
+        "colors": { "type": "array" },
+        "tag": { "type": "string", "enum": ["BEST_SELLER", "NEW_ARRIVAL", "RAFIF_PICK", "DAILY_DEAL", "REGULAR"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "nameEn", "descriptionAr", "descriptionEn", "categoryId", "priceIqd", "stock", "rating", "reviewCount", "imageKey", "tag", "active", "createdAt", "updatedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Promotional hero banner displayed on the customer home screen.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "subtitleAr": { "type": "string" },
+        "subtitleEn": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "targetCategoryId": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "titleEn", "subtitleAr", "subtitleEn", "imageKey", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon managed in Admin and applied in Cart/Checkout.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "discountPercent": { "type": "integer" },
+        "minOrderIqd": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "titleAr", "titleEn", "discountPercent", "minOrderIqd", "active", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Item inside customer's shopping cart subcollection.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "unitPriceIqd": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "selectedSize": { "type": "string" },
+        "selectedColor": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "nameAr", "nameEn", "imageKey", "unitPriceIqd", "quantity", "createdAt", "updatedAt"]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "Favorited product reference inside customer's favorites subcollection.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "priceIqd": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "nameAr", "nameEn", "priceIqd", "imageKey", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order tracked across Customer, Admin, and Captain apps.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "deliveryZone": { "type": "string" },
+        "captainId": { "type": "string" },
+        "captainName": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["RECEIVED", "UNDER_REVIEW", "PREPARING", "READY_FOR_PICKUP", "CAPTAIN_ASSIGNED", "ON_WAY_TO_PICKUP", "ON_WAY_TO_CUSTOMER", "DELIVERED", "FAILED_DELIVERY", "CANCELLED"]
+        },
+        "paymentMethod": { "type": "string", "enum": ["COD"] },
+        "couponCode": { "type": "string" },
+        "subtotalIqd": { "type": "integer" },
+        "deliveryFeeIqd": { "type": "integer" },
+        "discountIqd": { "type": "integer" },
+        "totalIqd": { "type": "integer" },
+        "itemCount": { "type": "integer" },
+        "itemsSummary": { "type": "array" },
+        "statusHistory": { "type": "array" },
+        "failureReason": { "type": "string" },
+        "deliveryProofNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerId", "customerName", "customerPhone", "deliveryAddress", "status", "paymentMethod", "subtotalIqd", "deliveryFeeIqd", "discountIqd", "totalIqd", "itemCount", "createdAt", "updatedAt"]
+    },
+    "Captain": {
+      "title": "Captain",
+      "description": "Delivery captain profile and availability.",
+      "type": "object",
+      "properties": {
+        "captainId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "vehicle": { "type": "string" },
+        "zone": { "type": "string" },
+        "online": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "completedDeliveries": { "type": "integer" },
+        "earningsIqd": { "type": "integer" },
+        "rating": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["captainId", "name", "phone", "vehicle", "zone", "online", "active", "completedDeliveries", "earningsIqd", "rating", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "userId", "userName", "rating", "comment", "approved", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User notification inside /users/{userId}/notifications.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "titleEn", "bodyAr", "bodyEn", "read", "createdAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Support chat message inside /users/{userId}/support_messages.",
+      "type": "object",
+      "properties": {
+        "sender": { "type": "string", "enum": ["CUSTOMER", "SUPPORT"] },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sender", "text", "createdAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Customer complaint/ticket managed in Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "subject": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "resolutionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "subject", "details", "status", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "RBAC admin entry managed strictly by Super Admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "PRODUCT_MANAGER", "ORDER_MANAGER", "SUPPORT_MANAGER", "FINANCE_MANAGER"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "active", "createdAt"]
+    },
+    "InventoryLog": {
+      "title": "InventoryLog",
+      "description": "Immutable inventory stock movement history.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "change": { "type": "integer" },
+        "previousStock": { "type": "integer" },
+        "newStock": { "type": "integer" },
+        "reason": { "type": "string" },
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "change", "previousStock", "newStock", "reason", "actorId", "actorName", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin audit trail for compliance.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "actorRole", "action", "targetCollection", "targetId", "details", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Dynamic store configuration, delivery zones, fees, and policies managed by Admin.",
+      "type": "object",
+      "properties": {
+        "storeNameAr": { "type": "string" },
+        "storeNameEn": { "type": "string" },
+        "supportPhone": { "type": "string" },
+        "minOrderIqd": { "type": "integer" },
+        "defaultDeliveryFeeIqd": { "type": "integer" },
+        "freeDeliveryThresholdIqd": { "type": "integer" },
+        "expressFeeIqd": { "type": "integer" },
+        "deliveryZones": { "type": "array" },
+        "cancellationPolicyAr": { "type": "string" },
+        "cancellationPolicyEn": { "type": "string" },
+        "privacyPolicyAr": { "type": "string" },
+        "privacyPolicyEn": { "type": "string" },
+        "termsAr": { "type": "string" },
+        "termsEn": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeNameAr", "storeNameEn", "supportPhone", "minOrderIqd", "defaultDeliveryFeeIqd", "freeDeliveryThresholdIqd", "expressFeeIqd", "deliveryZones", "cancellationPolicyAr", "cancellationPolicyEn", "privacyPolicyAr", "privacyPolicyEn", "termsAr", "termsEn", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles (owner + admin only)." },
+    "/users/{userId}/addresses/{addressId}": { "schema": { "$ref": "#/entities/Address" }, "description": "Customer delivery addresses." },
+    "/users/{userId}/cart/{cartItemId}": { "schema": { "$ref": "#/entities/CartItem" }, "description": "Customer shopping cart items." },
+    "/users/{userId}/favorites/{productId}": { "schema": { "$ref": "#/entities/FavoriteItem" }, "description": "Customer favorite products." },
+    "/users/{userId}/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "User notifications." },
+    "/users/{userId}/support_messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Customer support chat thread." },
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/AdminMember" }, "description": "RBAC staff roles." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Dynamic store categories." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Product catalog." },
+    "/banners/{bannerId}": { "schema": { "$ref": "#/entities/Banner" }, "description": "Home hero banners." },
+    "/coupons/{couponId}": { "schema": { "$ref": "#/entities/Coupon" }, "description": "Promotional discount coupons." },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Customer orders synced with Admin and Captain." },
+    "/captains/{captainId}": { "schema": { "$ref": "#/entities/Captain" }, "description": "Delivery captain roster." },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "Product reviews." },
+    "/complaints/{complaintId}": { "schema": { "$ref": "#/entities/Complaint" }, "description": "Support complaints." },
+    "/inventoryLogs/{logId}": { "schema": { "$ref": "#/entities/InventoryLog" }, "description": "Immutable stock movement history." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable admin audit log." },
+    "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Dynamic store settings and policies." }
+  }
+}

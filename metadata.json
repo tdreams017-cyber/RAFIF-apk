@@ -1,0 +1,6 @@
+{
+  "name": "RAFIF",
+  "description": "RAFIF | رَفِيف — Her World. Her Style. Luxury women's commerce & delivery ecosystem with Customer, Admin, and Captain experiences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
