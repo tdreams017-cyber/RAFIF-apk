@@ -1,0 +1,61 @@
+name: Build RAFIF Debug APKs
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore debug keystore
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Build Debug APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew :customer:assembleDebug :admin:assembleDebug :captain:assembleDebug :app:assembleDebug
+          mkdir -p apk-debug
+          cp customer/build/outputs/apk/debug/customer-debug.apk apk-debug/RAFIF_CUSTOMER.apk
+          cp admin/build/outputs/apk/debug/admin-debug.apk apk-debug/RAFIF_ADMIN.apk
+          cp captain/build/outputs/apk/debug/captain-debug.apk apk-debug/RAFIF_CAPTAIN.apk
+          cp app/build/outputs/apk/debug/app-debug.apk apk-debug/RAFIF_UNIFIED.apk
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rafif-debug-apks
+          path: apk-debug/*.apk
+
+      - name: Publish Debug Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete debug-latest --yes || true
+          gh release create debug-latest \
+            apk-debug/RAFIF_CUSTOMER.apk \
+            apk-debug/RAFIF_ADMIN.apk \
+            apk-debug/RAFIF_CAPTAIN.apk \
+            apk-debug/RAFIF_UNIFIED.apk \
+            --title "RAFIF Debug APKs" \
+            --notes "Standalone RAFIF Customer, Admin, Captain, and Unified Debug APKs" \
+            --latest
