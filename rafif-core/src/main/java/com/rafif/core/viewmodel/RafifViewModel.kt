@@ -126,6 +126,17 @@ class RafifViewModel(
     private val fallbackCoupons = SeedCatalog.coupons.map { (id, c) -> c.copy(id = id) }
     private val fallbackCaptains = SeedCatalog.captains.map { (id, cap) -> cap.copy(id = id) }
 
+    private fun friendlyError(error: Throwable, ar: String, en: String): String {
+        val raw = error.message.orEmpty()
+        val isPerm = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+            raw.contains("PERMISSION_DENIED", ignoreCase = true)
+        return if (isPerm) {
+            if (_isArabic.value) "لا تملكين صلاحية تنفيذ هذا الإجراء حالياً" else "Permission required for this action"
+        } else {
+            if (_isArabic.value) ar else en
+        }
+    }
+
     private fun <T> Flow<T>.toSafeState(initial: UiState<T>): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
@@ -133,8 +144,7 @@ class RafifViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
-                val root = firestoreError ?: error
-                emit(UiState.Error(root.message ?: "Error loading data"))
+                emit(UiState.Error(if (_isArabic.value) "تعذّر تحميل البيانات حالياً" else "Unable to load data right now"))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), initial)
 
@@ -342,7 +352,7 @@ class RafifViewModel(
             val msg = if (_isArabic.value) {
                 if (next) "أنت الآن متاح لاستلام الطلبات" else "تم التحويل إلى غير متاح"
             } else {
-                if (next) "You are now Online" else "You are now Offline"
+                if (next) "You are now Available" else "You are now Unavailable"
             }
             _toastEvents.tryEmit(msg)
         }
@@ -409,7 +419,7 @@ class RafifViewModel(
                     _toastEvents.tryEmit(if (_isArabic.value) "تمت إضافة المنتج إلى السلة" else "Added to bag")
                 }
                 .onFailure {
-                    _toastEvents.tryEmit(it.localizedMessage ?: "Failed to add to bag")
+                    _toastEvents.tryEmit(friendlyError(it, "تعذّرت إضافة المنتج للسلة", "Could not add item to bag"))
                 }
         }
     }
@@ -443,7 +453,7 @@ class RafifViewModel(
                     _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ العنوان" else "Address saved")
                 }
                 .onFailure {
-                    _toastEvents.tryEmit(it.localizedMessage ?: "Failed to save address")
+                    _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ العنوان", "Could not save address"))
                 }
         }
     }
@@ -509,7 +519,7 @@ class RafifViewModel(
                     _selectedCouponCode.value = ""
                     onSuccess(orderNumber)
                 }.onFailure {
-                    _toastEvents.tryEmit(it.localizedMessage ?: "Order failed")
+                    _toastEvents.tryEmit(friendlyError(it, "تعذّر إرسال الطلب، يرجى المحاولة مجدداً", "Could not place order, please try again"))
                 }
             } finally {
                 _isPlacingOrder.value = false
@@ -524,7 +534,7 @@ class RafifViewModel(
                     _toastEvents.tryEmit(if (_isArabic.value) "تم إلغاء الطلب" else "Order cancelled")
                 }
                 .onFailure {
-                    _toastEvents.tryEmit(it.localizedMessage ?: "Cannot cancel order")
+                    _toastEvents.tryEmit(friendlyError(it, "تعذّر إلغاء الطلب حالياً", "Cannot cancel order right now"))
                 }
         }
     }
@@ -578,17 +588,17 @@ class RafifViewModel(
                     if (_isArabic.value) "تم تحديث الحالة: ${status.labelAr}" else "Status: ${status.labelEn}"
                 )
             }.onFailure {
-                _toastEvents.tryEmit(it.localizedMessage ?: "Update failed")
+                _toastEvents.tryEmit(friendlyError(it, "تعذّر تحديث حالة الطلب", "Could not update order status"))
             }
         }
     }
 
     fun captainAcceptOrder(order: Order) {
-        val capName = captainProfile.value?.name ?: userDisplayName.ifBlank { "RAFIF Captain" }
+        val capName = captainProfile.value?.name ?: userDisplayName.ifBlank { "كابتن رفيف" }
         viewModelScope.launch {
             repository.captainUpdateDelivery(order, OrderStatus.CAPTAIN_ASSIGNED, capName)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم قبول طلب التوصيل" else "Delivery accepted") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Captain account must be active in Admin") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "يجب تفعيل حساب الكابتن من الإدارة أولاً", "Captain account must be activated by Management")) }
         }
     }
 
@@ -597,7 +607,7 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.captainUpdateDelivery(order, OrderStatus.READY_FOR_PICKUP, capName)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تمت إعادة الطلب لقائمة الانتظار" else "Order returned to queue") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Action failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر تنفيذ الإجراء", "Action could not be completed")) }
         }
     }
 
@@ -608,7 +618,7 @@ class RafifViewModel(
                 .onSuccess {
                     _toastEvents.tryEmit(if (_isArabic.value) nextStatus.labelAr else nextStatus.labelEn)
                 }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Update failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر تحديث حالة التوصيل", "Could not update delivery")) }
         }
     }
 
@@ -617,9 +627,9 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.captainUpdateDelivery(order, OrderStatus.DELIVERED, capName, proofNote = proofNote)
                 .onSuccess {
-                    _toastEvents.tryEmit(if (_isArabic.value) "تم تأكيد التسليم واستلام المبلغ" else "Delivery & COD confirmed")
+                    _toastEvents.tryEmit(if (_isArabic.value) "تم تأكيد التسليم واستلام المبلغ" else "Delivery & payment confirmed")
                 }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Confirmation failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر تأكيد التسليم", "Confirmation could not be saved")) }
         }
     }
 
@@ -628,9 +638,9 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.captainUpdateDelivery(order, OrderStatus.FAILED_DELIVERY, capName, failureReason = reason)
                 .onSuccess {
-                    _toastEvents.tryEmit(if (_isArabic.value) "تم تسجيل تعذّر التوصيل" else "Failed delivery recorded")
+                    _toastEvents.tryEmit(if (_isArabic.value) "تم تسجيل تعذّر التوصيل" else "Delivery update recorded")
                 }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Failed to record") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر تسجيل الحالة", "Could not record update")) }
         }
     }
 
@@ -641,6 +651,16 @@ class RafifViewModel(
 
     fun markNotificationRead(id: String) {
         viewModelScope.launch { repository.markNotificationRead(id) }
+    }
+
+    fun markAllNotificationsRead(ids: List<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.markAllNotificationsRead(ids)
+                .onSuccess {
+                    _toastEvents.tryEmit(if (_isArabic.value) "تمت قراءة جميع الإشعارات" else "All notifications marked read")
+                }
+        }
     }
 
     fun addReview(productId: String, rating: Int, comment: String) {
@@ -668,8 +688,8 @@ class RafifViewModel(
     fun saveProduct(product: Product) {
         viewModelScope.launch {
             repository.saveProduct(product, userEmail, effectiveAdminRole.value.name)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ المنتج في السحابة" else "Product saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Save failed") }
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ المنتج بنجاح" else "Product saved") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ المنتج", "Could not save product")) }
         }
     }
 
@@ -677,7 +697,7 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.deleteProduct(productId, userEmail, effectiveAdminRole.value.name)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حذف المنتج" else "Product deleted") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Delete failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حذف المنتج", "Could not delete product")) }
         }
     }
 
@@ -685,7 +705,7 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.saveCategory(category, userEmail, effectiveAdminRole.value.name)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ القسم" else "Category saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Save failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ القسم", "Could not save category")) }
         }
     }
 
@@ -693,7 +713,7 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.saveCoupon(coupon, userEmail, effectiveAdminRole.value.name)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ الكوبون" else "Coupon saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Save failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ الكوبون", "Could not save coupon")) }
         }
     }
 
@@ -701,7 +721,7 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.saveBanner(banner, userEmail, effectiveAdminRole.value.name)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ البنر الإعلاني" else "Banner saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Save failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ البنر الإعلاني", "Could not save banner")) }
         }
     }
 
@@ -717,9 +737,9 @@ class RafifViewModel(
                 actorEmail = userEmail,
                 actorRole = effectiveAdminRole.value.name
             ).onSuccess { count ->
-                _toastEvents.tryEmit(if (_isArabic.value) "تم إرسال الإشعار إلى $count حساب" else "Broadcast sent to $count users")
+                _toastEvents.tryEmit(if (_isArabic.value) "تم إرسال الإشعار إلى $count زبونة" else "Notification sent to $count customers")
             }.onFailure {
-                _toastEvents.tryEmit(it.localizedMessage ?: "Broadcast failed")
+                _toastEvents.tryEmit(friendlyError(it, "تعذّر إرسال الإشعار", "Could not send notification"))
             }
         }
     }
@@ -728,15 +748,15 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.saveCaptain(captain, userEmail, effectiveAdminRole.value.name)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ بيانات الكابتن" else "Captain saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Save failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ بيانات الكابتن", "Could not save captain")) }
         }
     }
 
     fun updateUserStatus(userId: String, status: String) {
         viewModelScope.launch {
             repository.updateUserStatus(userId, status, userEmail, effectiveAdminRole.value.name)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث حالة الحساب" else "User status updated") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Update failed") }
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث حالة الحساب" else "Account status updated") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر تحديث حالة الحساب", "Could not update status")) }
         }
     }
 
@@ -744,14 +764,14 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.resolveComplaint(complaintId, status, resolutionNote, userEmail, effectiveAdminRole.value.name)
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث الشكوى" else "Complaint updated") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Update failed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر تحديث الشكوى", "Could not update complaint")) }
         }
     }
 
     fun moderateReview(reviewId: String, approved: Boolean) {
         viewModelScope.launch {
             repository.moderateReview(reviewId, approved, userEmail, effectiveAdminRole.value.name)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث حالة التقييم" else "Review moderated") }
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث حالة التقييم" else "Review updated") }
         }
     }
 
@@ -765,16 +785,16 @@ class RafifViewModel(
     fun saveAdminMember(uid: String, member: AdminMember) {
         viewModelScope.launch {
             repository.saveAdminMember(uid, member, userEmail)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث صلاحيات المشرف" else "Admin permissions saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Only Super Admin can manage staff") }
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث صلاحيات المشرف" else "Team permissions saved") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "هذه الصلاحية متاحة للمدير العام فقط", "Only the General Manager can manage team roles")) }
         }
     }
 
     fun saveSystemSettings(settings: SystemSettings) {
         viewModelScope.launch {
             repository.saveSystemSettings(settings, userEmail, effectiveAdminRole.value.name)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ إعدادات المنصة" else "Platform settings saved") }
-                .onFailure { _toastEvents.tryEmit(it.localizedMessage ?: "Save failed") }
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ إعدادات المتجر" else "Store settings saved") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ الإعدادات", "Could not save settings")) }
         }
     }
 
@@ -783,12 +803,12 @@ class RafifViewModel(
             repository.seedCatalogToFirestore(userEmail)
                 .onSuccess {
                     _toastEvents.tryEmit(
-                        if (_isArabic.value) "تم رفع الكتالوج الكامل (20 قسم ومنتجات وإعدادات) إلى Firestore"
-                        else "Full catalog & settings seeded to Firestore"
+                        if (_isArabic.value) "تم تحميل التشكيلة الكاملة وإعدادات المتجر بنجاح"
+                        else "Starter boutique collection & settings loaded"
                     )
                 }
                 .onFailure {
-                    _toastEvents.tryEmit(it.localizedMessage ?: "Admin privileges required to seed")
+                    _toastEvents.tryEmit(friendlyError(it, "تتطلب هذه العملية صلاحية الإدارة", "Management access required"))
                 }
         }
     }

@@ -1,5 +1,8 @@
 package com.rafif.core.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,15 +21,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -51,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +67,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,10 +93,13 @@ import com.rafif.core.ui.components.AnimatedCounterText
 import com.rafif.core.ui.components.LogoVariant
 import com.rafif.core.ui.components.RafifBrandLockup
 import com.rafif.core.ui.components.RafifImage
+import com.rafif.core.ui.components.RafifImagePickerSection
 import com.rafif.core.ui.components.RafifPrimaryButton
 import com.rafif.core.ui.components.RafifRoleSwitcher
 import com.rafif.core.ui.components.RafifSecondaryButton
+import com.rafif.core.ui.components.encodePickedImageToDataUri
 import com.rafif.core.ui.components.formatIqd
+import kotlinx.coroutines.launch
 import com.rafif.core.ui.theme.DeepPlum
 import com.rafif.core.ui.theme.DeepRaspberry
 import com.rafif.core.ui.theme.ErrorCrimson
@@ -110,8 +122,16 @@ private enum class AdminTab(val labelAr: String, val labelEn: String) {
     ORDERS("الطلبات", "Orders"),
     MARKETING("التسويق والبنرات", "Marketing"),
     SUPPORT("الزبائن والدعم", "Support & Users"),
-    FLEET("الكباتن والصلاحيات", "Fleet & RBAC"),
-    SETTINGS("الإعدادات والسجلات", "Settings & Logs")
+    FLEET("الكباتن والفريق", "Delivery & Team"),
+    SETTINGS("الإعدادات والنشاط", "Settings & Activity")
+}
+
+private fun productTagLabel(tag: String, isArabic: Boolean): String = when (tag) {
+    "BEST_SELLER" -> if (isArabic) "الأكثر مبيعاً" else "Best Seller"
+    "NEW_ARRIVAL" -> if (isArabic) "وصل حديثاً" else "New Arrival"
+    "RAFIF_PICK" -> if (isArabic) "اختيار رَفِيف" else "RAFIF Pick"
+    "DAILY_DEAL" -> if (isArabic) "عرض يومي" else "Daily Deal"
+    else -> if (isArabic) "أساسي" else "Essential"
 }
 
 @Composable
@@ -162,6 +182,7 @@ fun AdminAppScreen(
     var showProductDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showCategoryDialog by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<Category?>(null) }
     var assignOrder by remember { mutableStateOf<Order?>(null) }
 
     val confirmedRevenue = orders.filter { it.parsedStatus == OrderStatus.DELIVERED }.sumOf { it.totalIqd }
@@ -284,8 +305,8 @@ fun AdminAppScreen(
                             color = DeepPlum
                         )
                         Text(
-                            if (isArabic) "هذا الحساب غير مضاف كمشرف نشط في مجموعة admins. يرجى تسجيل الدخول بحساب المدير العام أو تفعيل الصلاحية."
-                            else "This account is not listed as an active admin in /admins. Sign in with the Super Admin account or request RBAC activation.",
+                            if (isArabic) "هذه البوابة مخصصة لفريق إدارة رَفِيف المعتمد فقط. يُرجى تسجيل الدخول بحساب الإدارة أو طلب التفعيل."
+                            else "Access is reserved for authorized RAFIF management accounts. Sign in with your management account or request activation.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MutedMauve
                         )
@@ -340,16 +361,16 @@ fun AdminAppScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = DeepRaspberry, modifier = Modifier.size(28.dp))
+                                    Icon(Icons.Rounded.Category, contentDescription = null, tint = DeepRaspberry, modifier = Modifier.size(28.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            if (isArabic) "مزامنة الكتالوج السحابي" else "Sync Cloud Catalog",
+                                            if (isArabic) "تشكيلة البداية الجاهزة" else "Starter Boutique Collection",
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = DeepPlum
                                         )
                                         Text(
-                                            if (isArabic) "رفع 20 قسماً ومنتجات وبنرات وكوبونات وكباتن وإعدادات إلى Firestore"
-                                            else "Push 20 categories, products, banners, coupons, captains & settings",
+                                            if (isArabic) "تحميل التشكيلة الكاملة من الأقسام والمنتجات والبنرات والعروض وإعدادات المتجر"
+                                            else "Load curated departments, products, banners, coupons & boutique settings",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MutedMauve
                                         )
@@ -362,7 +383,7 @@ fun AdminAppScreen(
                                             .testTag("seed_catalog_button")
                                     ) {
                                         Text(
-                                            if (isArabic) "تهيئة" else "Seed",
+                                            if (isArabic) "تحميل التشكيلة" else "Load Collection",
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                             color = PureWhite,
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -377,7 +398,7 @@ fun AdminAppScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AdminKpiCard(
-                                    title = if (isArabic) "إيرادات COD المحصلة" else "Confirmed COD Revenue",
+                                    title = if (isArabic) "المبيعات المؤكدة" else "Confirmed Sales",
                                     value = confirmedRevenue.toInt(),
                                     suffix = if (isArabic) " د.ع" else " IQD",
                                     reducedMotion = reducedMotion,
@@ -385,7 +406,7 @@ fun AdminAppScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 AdminKpiCard(
-                                    title = if (isArabic) "قيد التحصيل" else "Pending COD",
+                                    title = if (isArabic) "مبيعات قيد التوصيل" else "Active Orders Value",
                                     value = pendingRevenue.toInt(),
                                     suffix = if (isArabic) " د.ع" else " IQD",
                                     reducedMotion = reducedMotion,
@@ -487,7 +508,7 @@ fun AdminAppScreen(
                                 Text(if (isArabic) "• الأقسام: ${categories.size} قسماً • البنرات: ${banners.count { it.active }}" else "• Categories: ${categories.size} • Active Banners: ${banners.count { it.active }}", color = MutedMauve)
                                 Text(if (isArabic) "• الكباتن النشطون: ${captains.count { it.online && it.active }} / ${captains.size}" else "• Active Online Captains: ${captains.count { it.online && it.active }} / ${captains.size}", color = MutedMauve)
                                 Text(if (isArabic) "• التقييمات: ${reviews.size} • الشكاوى المفتوحة: ${complaints.count { it.status == "OPEN" }}" else "• Reviews: ${reviews.size} • Open Complaints: ${complaints.count { it.status == "OPEN" }}", color = MutedMauve)
-                                Text(if (isArabic) "• حسابات الزبائن: ${users.size} • سجلات التدقيق: ${auditLogs.size}" else "• Registered Customers: ${users.size} • Audit Entries: ${auditLogs.size}", color = MutedMauve)
+                                Text(if (isArabic) "• حسابات الزبائن: ${users.size} • سجل العمليات: ${auditLogs.size}" else "• Registered Customers: ${users.size} • Activity Entries: ${auditLogs.size}", color = MutedMauve)
                             }
                         }
                     }
@@ -526,7 +547,7 @@ fun AdminAppScreen(
                                 RafifImage(p.imageKey, p.nameEn, modifier = Modifier.size(62.dp).clip(RoundedCornerShape(12.dp)))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(if (isArabic) p.nameAr else p.nameEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${formatIqd(p.priceIqd, isArabic)} • ${if (isArabic) "المخزون:" else "Stock:"} ${p.stock} • ${p.tag}", style = MaterialTheme.typography.bodySmall, color = DeepRaspberry)
+                                    Text("${formatIqd(p.priceIqd, isArabic)} • ${if (isArabic) "المخزون:" else "Stock:"} ${p.stock} • ${productTagLabel(p.tag, isArabic)}", style = MaterialTheme.typography.bodySmall, color = DeepRaspberry)
                                 }
                                 if (canEdit) {
                                     IconButton(onClick = { editingProduct = p; showProductDialog = true }) {
@@ -555,7 +576,7 @@ fun AdminAppScreen(
                             RafifPrimaryButton(
                                 text = if (isArabic) "+ إضافة قسم جديد" else "+ Add Category",
                                 icon = Icons.Rounded.Add,
-                                onClick = { showCategoryDialog = true },
+                                onClick = { editingCategory = null; showCategoryDialog = true },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -572,8 +593,14 @@ fun AdminAppScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                RafifImage(
+                                    imageKey = cat.imageKey,
+                                    contentDescription = if (isArabic) cat.nameAr else cat.nameEn,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(if (isArabic) cat.nameAr else cat.nameEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
                                     Text(
@@ -582,6 +609,11 @@ fun AdminAppScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MutedMauve
                                     )
+                                }
+                                if (canEdit) {
+                                    IconButton(onClick = { editingCategory = cat; showCategoryDialog = true }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Category", tint = DeepPlum)
+                                    }
                                 }
                                 Switch(
                                     checked = cat.visible,
@@ -753,6 +785,8 @@ fun AdminAppScreen(
 
     if (showProductDialog) {
         val initial = editingProduct
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         var nameAr by remember(initial) { mutableStateOf(initial?.nameAr ?: "") }
         var nameEn by remember(initial) { mutableStateOf(initial?.nameEn ?: "") }
         var descAr by remember(initial) { mutableStateOf(initial?.descriptionAr ?: "تصميم فاخر من رفيف") }
@@ -761,15 +795,91 @@ fun AdminAppScreen(
         var stockText by remember(initial) { mutableStateOf(initial?.stock?.toString() ?: "10") }
         var selectedCatId by remember(initial) { mutableStateOf(initial?.categoryId ?: categories.firstOrNull()?.id ?: "cat_women_clothing") }
         var selectedTag by remember(initial) { mutableStateOf(initial?.tag ?: "NEW_ARRIVAL") }
+        var imageKey by remember(initial) { mutableStateOf(initial?.imageKey ?: "fashion") }
+        var extraGallery by remember(initial) {
+            mutableStateOf(initial?.galleryKeys?.filter { it != initial.imageKey }?.take(3) ?: emptyList())
+        }
+
+        val galleryLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null && extraGallery.size < 3) {
+                scope.launch {
+                    val encoded = encodePickedImageToDataUri(context, uri, maxDimension = 560, maxChars = 160_000)
+                    if (encoded != null) {
+                        extraGallery = (extraGallery + encoded).take(3)
+                    }
+                }
+            }
+        }
 
         AlertDialog(
             onDismissRequest = { showProductDialog = false },
             title = { Text(if (initial == null) (if (isArabic) "إضافة منتج" else "Add Product") else (if (isArabic) "تعديل منتج" else "Edit Product")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(nameAr, { nameAr = it }, label = { Text(if (isArabic) "الاسم بالعربية" else "Arabic Name") })
-                    OutlinedTextField(nameEn, { nameEn = it }, label = { Text(if (isArabic) "الاسم بالإنجليزية" else "English Name") })
-                    OutlinedTextField(descAr, { descAr = it }, label = { Text(if (isArabic) "الوصف" else "Description") })
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RafifImagePickerSection(
+                        isArabic = isArabic,
+                        imageKey = imageKey,
+                        titleAr = "الصورة الرئيسية للمنتج",
+                        titleEn = "Primary Product Photo",
+                        maxDimension = 720,
+                        onImageSelected = { imageKey = it }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (isArabic) "صور إضافية للمعرض (${extraGallery.size}/3)" else "Gallery Photos (${extraGallery.size}/3)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DeepPlum
+                        )
+                        if (extraGallery.size < 3) {
+                            TextButton(
+                                onClick = {
+                                    galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                            ) {
+                                Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp), tint = DeepRaspberry)
+                                Text(if (isArabic) " إضافة صورة" else " Add Photo", color = DeepRaspberry)
+                            }
+                        }
+                    }
+
+                    if (extraGallery.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(extraGallery) { gKey ->
+                                Box(modifier = Modifier.size(58.dp)) {
+                                    RafifImage(
+                                        imageKey = gKey,
+                                        contentDescription = "Gallery photo",
+                                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
+                                    )
+                                    IconButton(
+                                        onClick = { extraGallery = extraGallery.filterNot { it == gKey } },
+                                        modifier = Modifier.align(Alignment.TopEnd).size(24.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(18.dp).clip(CircleShape).background(PureWhite.copy(alpha = 0.9f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = DeepPlum, modifier = Modifier.size(12.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(nameAr, { nameAr = it }, label = { Text(if (isArabic) "الاسم بالعربية" else "Arabic Name") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(nameEn, { nameEn = it }, label = { Text(if (isArabic) "الاسم بالإنجليزية" else "English Name") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(descAr, { descAr = it }, label = { Text(if (isArabic) "الوصف" else "Description") }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(priceText, { priceText = it }, label = { Text(if (isArabic) "السعر" else "Price") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(discountText, { discountText = it }, label = { Text(if (isArabic) "خصم %" else "Disc %") }, modifier = Modifier.weight(0.7f))
@@ -777,7 +887,7 @@ fun AdminAppScreen(
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("BEST_SELLER", "NEW_ARRIVAL", "RAFIF_PICK", "DAILY_DEAL", "REGULAR")) { t ->
-                            FilterChip(selected = selectedTag == t, onClick = { selectedTag = t }, label = { Text(t) })
+                            FilterChip(selected = selectedTag == t, onClick = { selectedTag = t }, label = { Text(productTagLabel(t, isArabic)) })
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -796,9 +906,9 @@ fun AdminAppScreen(
                     val price = priceText.toLongOrNull() ?: 75000L
                     val disc = (discountText.toLongOrNull() ?: 0L).coerceIn(0L, 95L)
                     val orig = if (disc > 0) ((price * 100L) / (100L - disc)) else price
+                    val gallery = (listOf(imageKey) + extraGallery).distinct().take(4)
                     val p = (initial ?: Product(
-                        descriptionEn = "Luxury RAFIF curated piece",
-                        imageKey = "fashion"
+                        descriptionEn = "Luxury RAFIF curated piece"
                     )).copy(
                         nameAr = nameAr.ifBlank { "منتج رفيف" },
                         nameEn = nameEn.ifBlank { "RAFIF Item" },
@@ -808,6 +918,8 @@ fun AdminAppScreen(
                         originalPriceIqd = orig,
                         discountPercent = disc,
                         stock = stockText.toLongOrNull() ?: 10L,
+                        imageKey = imageKey,
+                        galleryKeys = gallery,
                         tag = selectedTag
                     )
                     onSaveProduct(p)
@@ -819,22 +931,35 @@ fun AdminAppScreen(
     }
 
     if (showCategoryDialog) {
-        var nameAr by remember { mutableStateOf("") }
-        var nameEn by remember { mutableStateOf("") }
-        var parentId by remember { mutableStateOf("") }
+        val initCat = editingCategory
+        var nameAr by remember(initCat) { mutableStateOf(initCat?.nameAr ?: "") }
+        var nameEn by remember(initCat) { mutableStateOf(initCat?.nameEn ?: "") }
+        var parentId by remember(initCat) { mutableStateOf(initCat?.parentId ?: "") }
+        var catImageKey by remember(initCat) { mutableStateOf(initCat?.imageKey ?: "fashion") }
         AlertDialog(
             onDismissRequest = { showCategoryDialog = false },
-            title = { Text(if (isArabic) "قسم رئيسي / فرعي جديد" else "New Category / Subcategory") },
+            title = { Text(if (initCat == null) (if (isArabic) "قسم رئيسي / فرعي جديد" else "New Category / Subcategory") else (if (isArabic) "تعديل القسم" else "Edit Category")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(nameAr, { nameAr = it }, label = { Text(if (isArabic) "اسم القسم بالعربية" else "Arabic Name") })
-                    OutlinedTextField(nameEn, { nameEn = it }, label = { Text(if (isArabic) "اسم القسم بالإنجليزية" else "English Name") })
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RafifImagePickerSection(
+                        isArabic = isArabic,
+                        imageKey = catImageKey,
+                        titleAr = "صورة القسم",
+                        titleEn = "Department Photo",
+                        maxDimension = 640,
+                        onImageSelected = { catImageKey = it }
+                    )
+                    OutlinedTextField(nameAr, { nameAr = it }, label = { Text(if (isArabic) "اسم القسم بالعربية" else "Arabic Name") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(nameEn, { nameEn = it }, label = { Text(if (isArabic) "اسم القسم بالإنجليزية" else "English Name") }, modifier = Modifier.fillMaxWidth())
                     Text(if (isArabic) "القسم الأب (اختياري للقسم الفرعي):" else "Parent Category (optional):", style = MaterialTheme.typography.labelSmall, color = MutedMauve)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(selected = parentId.isBlank(), onClick = { parentId = "" }, label = { Text(if (isArabic) "رئيسي" else "Root") })
                         }
-                        items(categories.filter { it.parentId.isBlank() }.take(8), key = { it.id }) { pCat ->
+                        items(categories.filter { it.parentId.isBlank() && it.id != initCat?.id }.take(8), key = { it.id }) { pCat ->
                             FilterChip(selected = parentId == pCat.id, onClick = { parentId = pCat.id }, label = { Text(if (isArabic) pCat.nameAr else pCat.nameEn) })
                         }
                     }
@@ -843,13 +968,14 @@ fun AdminAppScreen(
             confirmButton = {
                 TextButton(onClick = {
                     onSaveCategory(
-                        Category(
+                        (initCat ?: Category(
+                            iconKey = "local_mall",
+                            sortOrder = (categories.size + 1).toLong()
+                        )).copy(
                             nameAr = nameAr.ifBlank { "قسم جديد" },
                             nameEn = nameEn.ifBlank { "New Department" },
                             parentId = parentId,
-                            iconKey = "local_mall",
-                            imageKey = "fashion",
-                            sortOrder = (categories.size + 1).toLong()
+                            imageKey = catImageKey
                         )
                     )
                     showCategoryDialog = false
@@ -878,7 +1004,10 @@ fun AdminAppScreen(
                         ) {
                             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(cap.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
-                                Text(if (cap.online) "Online" else "Offline", color = if (cap.online) SuccessEmerald else MutedMauve)
+                                Text(
+                                    if (cap.online) (if (isArabic) "متاح" else "Available") else (if (isArabic) "غير متاح" else "Unavailable"),
+                                    color = if (cap.online) SuccessEmerald else MutedMauve
+                                )
                             }
                         }
                     }

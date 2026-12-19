@@ -228,7 +228,7 @@ fun RafifBrandIdentityShowcase(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = if (isArabic) "هوية الشعار بجميع نسخه" else "RAFIF Logo System",
+            text = if (isArabic) "هوية وشعارات رَفِيف" else "RAFIF Signature Identity",
             style = MaterialTheme.typography.titleLarge,
             color = DeepPlum
         )
@@ -268,7 +268,7 @@ fun RafifBrandIdentityShowcase(
                 ) {
                     RafifMonogramMark(size = 38.dp, variant = LogoVariant.DARK)
                     Text("RAFIF", fontFamily = ManropeFont, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, fontSize = 13.sp, color = DeepPlum)
-                    Text(if (isArabic) "النسخة الفاتحة" else "Light Version", style = MaterialTheme.typography.labelSmall, color = DeepRaspberry)
+                    Text(if (isArabic) "النسخة الفاتحة" else "Boutique Seal", style = MaterialTheme.typography.labelSmall, color = DeepRaspberry)
                 }
             }
             Surface(

@@ -170,6 +170,12 @@ suspend fun RafifRepository.saveProduct(
         val ref = db.collection("products").document(docId)
         docPath = ref.path
         val snap = ref.get().await()
+        val primaryImage = product.imageKey.take(240000).ifBlank { "fashion" }
+        val boundedGallery = product.galleryKeys
+            .map { it.take(180000) }
+            .filter { it.isNotBlank() }
+            .take(4)
+            .ifEmpty { listOf(primaryImage) }
         if (snap.exists()) {
             val prevStock = snap.getLong("stock") ?: product.stock
             ref.update(
@@ -183,7 +189,8 @@ suspend fun RafifRepository.saveProduct(
                     "originalPriceIqd" to product.originalPriceIqd.coerceAtLeast(0L),
                     "discountPercent" to product.discountPercent.coerceIn(0L, 95L),
                     "stock" to product.stock.coerceAtLeast(0L),
-                    "imageKey" to product.imageKey.take(200),
+                    "imageKey" to primaryImage,
+                    "galleryKeys" to boundedGallery,
                     "tag" to product.tag,
                     "active" to product.active,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -219,8 +226,8 @@ suspend fun RafifRepository.saveProduct(
                     "stock" to product.stock.coerceAtLeast(0L),
                     "rating" to product.rating.coerceIn(0.0, 5.0),
                     "reviewCount" to product.reviewCount.coerceAtLeast(0L),
-                    "imageKey" to product.imageKey.take(200).ifBlank { "fashion" },
-                    "galleryKeys" to product.galleryKeys.ifEmpty { listOf(product.imageKey.ifBlank { "fashion" }) },
+                    "imageKey" to primaryImage,
+                    "galleryKeys" to boundedGallery,
                     "sizes" to product.sizes.ifEmpty { listOf("S", "M", "L") },
                     "colors" to product.colors.ifEmpty { listOf("#A71950", "#FCE5ED") },
                     "tag" to product.tag.ifBlank { "NEW_ARRIVAL" },
@@ -269,7 +276,7 @@ suspend fun RafifRepository.saveCategory(category: Category, actorEmail: String 
             "nameAr" to category.nameAr.take(60),
             "nameEn" to category.nameEn.take(60),
             "iconKey" to category.iconKey.take(40).ifBlank { "local_mall" },
-            "imageKey" to category.imageKey.take(60).ifBlank { "fashion" },
+            "imageKey" to category.imageKey.take(240000).ifBlank { "fashion" },
             "sortOrder" to category.sortOrder.coerceIn(0L, 1000L),
             "visible" to category.visible,
             "updatedAt" to FieldValue.serverTimestamp()
@@ -337,7 +344,7 @@ suspend fun RafifRepository.saveBanner(banner: Banner, actorEmail: String = "", 
             "titleEn" to banner.titleEn.take(100),
             "subtitleAr" to banner.subtitleAr.take(200),
             "subtitleEn" to banner.subtitleEn.take(200),
-            "imageKey" to banner.imageKey.take(200).ifBlank { "hero" },
+            "imageKey" to banner.imageKey.take(240000).ifBlank { "hero" },
             "targetCategoryId" to banner.targetCategoryId.take(128),
             "sortOrder" to banner.sortOrder.coerceIn(0L, 100L),
             "active" to banner.active,
@@ -667,6 +674,47 @@ suspend fun RafifRepository.captainUpdateDelivery(
         if (proofNote.isNotBlank()) payload["deliveryProofNote"] = proofNote.take(200)
         if (failureReason.isNotBlank()) payload["failureReason"] = failureReason.take(300)
         ref.update(payload).await()
+        if (order.customerId.isNotBlank()) {
+            val (titleAr, titleEn, bodyAr, bodyEn) = when (nextStatus) {
+                OrderStatus.CAPTAIN_ASSIGNED -> listOf(
+                    "تم استلام طلبكِ ${order.orderNumber}",
+                    "Captain Assigned • ${order.orderNumber}",
+                    "الكابتن $captainName تسلّم مهمة توصيل طلبكِ.",
+                    "Captain $captainName accepted your delivery mission."
+                )
+                OrderStatus.ON_WAY_TO_PICKUP -> listOf(
+                    "الكابتن في طريقه للمتجر • ${order.orderNumber}",
+                    "Captain Heading to Boutique • ${order.orderNumber}",
+                    "الكابتن $captainName في طريقه لاستلام طلبكِ وتغليفه.",
+                    "Captain $captainName is heading to pick up your RAFIF box."
+                )
+                OrderStatus.ON_WAY_TO_CUSTOMER -> listOf(
+                    "طلبكِ في الطريق إليكِ • ${order.orderNumber}",
+                    "On the Way to You • ${order.orderNumber}",
+                    "الكابتن $captainName في طريقه إلى عنوانكِ الآن.",
+                    "Captain $captainName is on the way to your address."
+                )
+                OrderStatus.DELIVERED -> listOf(
+                    "تم تسليم طلبكِ بنجاح • ${order.orderNumber}",
+                    "Delivered • ${order.orderNumber}",
+                    "نتمنى لكِ إطلالة ساحرة مع رَفِيف!",
+                    "Your RAFIF box has been delivered. Enjoy!"
+                )
+                OrderStatus.FAILED_DELIVERY -> listOf(
+                    "تحديث التوصيل • ${order.orderNumber}",
+                    "Delivery Update • ${order.orderNumber}",
+                    failureReason.ifBlank { "تعذّر تسليم الطلب، سيتواصل معكِ فريقنا قريباً." },
+                    failureReason.ifBlank { "Delivery attempt could not be completed. Our team will reach out." }
+                )
+                else -> listOf(
+                    "تحديث طلب ${order.orderNumber}",
+                    "Order ${order.orderNumber} Update",
+                    "الحالة الحالية: ${nextStatus.labelAr}",
+                    "Current status: ${nextStatus.labelEn}"
+                )
+            }
+            createNotification(order.customerId, titleAr, titleEn, bodyAr, bodyEn)
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

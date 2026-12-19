@@ -13,12 +13,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.rafif.core.data.AdminRole
 import com.rafif.core.data.AppRole
+import com.rafif.core.data.NotificationItem
 import com.rafif.core.data.Order
 import com.rafif.core.data.SeedCatalog
 import com.rafif.core.data.SystemSettings
 import com.rafif.core.ui.screens.AdminAppScreen
+import com.rafif.core.ui.screens.AdminMarketingTab
+import com.rafif.core.ui.screens.BrandKitScreen
 import com.rafif.core.ui.screens.CaptainAppScreen
 import com.rafif.core.ui.screens.CustomerHomeScreen
+import com.rafif.core.ui.screens.NotificationsScreen
 import com.rafif.core.ui.theme.RafifTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -181,5 +185,124 @@ class RafifUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("role_switcher").assertDoesNotExist()
         assertTrue(composeTestRule.onAllNodesWithText("Accept Delivery").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("COD", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun notificationsScreenShowsUnreadBadgeAndMarkAllRead() {
+        var markAllCalled = false
+        val items = listOf(
+            NotificationItem(id = "n1", titleEn = "Order Shipped", bodyEn = "Your RAFIF box is on the way", read = false),
+            NotificationItem(id = "n2", titleEn = "Welcome", bodyEn = "Welcome to RAFIF", read = true)
+        )
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                NotificationsScreen(
+                    isArabic = false,
+                    notifications = items,
+                    onBack = {},
+                    onMarkRead = {},
+                    onMarkAllRead = { markAllCalled = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mark_all_read_button").assertIsDisplayed().performClick()
+        assertTrue(markAllCalled)
+    }
+
+    @Test
+    fun adminProductAndBannerDialogsExposeDevicePhotoUploadWithoutJargon() {
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                AdminAppScreen(
+                    isArabic = false,
+                    reducedMotion = true,
+                    showRoleSwitcher = false,
+                    isAdminUser = true,
+                    isSuperAdmin = true,
+                    currentAppRole = AppRole.ADMIN,
+                    currentAdminRole = AdminRole.SUPER_ADMIN,
+                    products = products,
+                    categories = categories,
+                    banners = banners,
+                    orders = emptyList(),
+                    captains = captains,
+                    coupons = coupons,
+                    users = emptyList(),
+                    reviews = emptyList(),
+                    complaints = emptyList(),
+                    admins = emptyList(),
+                    inventoryLogs = emptyList(),
+                    auditLogs = emptyList(),
+                    systemSettings = SystemSettings.default(),
+                    onSelectAppRole = {},
+                    onSelectAdminRole = {},
+                    onSeedCatalog = {},
+                    onSaveProduct = {},
+                    onDeleteProduct = {},
+                    onSaveCategory = {},
+                    onSaveCoupon = {},
+                    onSaveBanner = {},
+                    onBroadcastNotification = { _, _, _, _ -> },
+                    onUpdateOrder = { _, _, _, _ -> },
+                    onSaveCaptain = {},
+                    onUpdateUserStatus = { _, _ -> },
+                    onResolveComplaint = { _, _, _ -> },
+                    onModerateReview = { _, _ -> },
+                    onDeleteReview = {},
+                    onSaveAdminMember = { _, _ -> },
+                    onSaveSystemSettings = {},
+                    onSignOut = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(composeTestRule.onAllNodesWithText("Firestore", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("RBAC", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("COD", substring = true).fetchSemanticsNodes().isEmpty())
+
+        composeTestRule.onNodeWithTag("admin_tab_products").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("+ Add New Product").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("upload_photo_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun adminMarketingDialogShowsBannerPhotoUpload() {
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                AdminMarketingTab(
+                    isArabic = false,
+                    canEdit = true,
+                    banners = banners,
+                    coupons = coupons,
+                    categories = categories,
+                    onSaveBanner = {},
+                    onSaveCoupon = {},
+                    onBroadcastNotification = { _, _, _, _ -> }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("+ Banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("upload_photo_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun brandKitScreenOmitsTechnicalTypographyJargon() {
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                BrandKitScreen(isArabic = false, onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(composeTestRule.onAllNodesWithText("Design System", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("Typography System", substring = true).fetchSemanticsNodes().isEmpty())
+        composeTestRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Boutique Craftsmanship"))
+        composeTestRule.onNodeWithText("Boutique Craftsmanship").assertIsDisplayed()
     }
 }

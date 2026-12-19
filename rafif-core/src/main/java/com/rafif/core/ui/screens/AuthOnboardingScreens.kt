@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafif.core.R
 import com.rafif.core.auth.RafifGoogleSignInButton
+import com.rafif.core.data.RafifEntryMode
 import com.rafif.core.ui.components.LogoVariant
 import com.rafif.core.ui.components.RafifBrandLockup
 import com.rafif.core.ui.components.RafifEmblemBadge
@@ -317,6 +318,7 @@ fun RafifOnboardingScreen(
 @Composable
 fun RafifAuthScreen(
     isArabic: Boolean,
+    entryMode: RafifEntryMode = RafifEntryMode.UNIFIED_ECOSYSTEM,
     onToggleLang: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
@@ -412,11 +414,30 @@ fun RafifAuthScreen(
                     color = DeepRaspberry,
                     fontSize = 13.sp
                 )
+                val welcomeCopy = when (entryMode) {
+                    RafifEntryMode.CUSTOMER_ONLY -> if (isArabic) {
+                        "سجّلي الدخول عبر حساب Google لاستكشاف أحدث الأزياء والعطور الفاخرة وتتبع طلباتكِ بكل سهولة."
+                    } else {
+                        "Sign in with Google to explore curated luxury fashion, beauty, and seamless order tracking."
+                    }
+                    RafifEntryMode.ADMIN_ONLY -> if (isArabic) {
+                        "سجّلي الدخول بحساب الإدارة المعتمد لإدارة المنتجات، الطلبات، والعروض الحصرية في رَفِيف."
+                    } else {
+                        "Sign in with an authorized RAFIF management account to oversee collections, orders, and boutique operations."
+                    }
+                    RafifEntryMode.CAPTAIN_ONLY -> if (isArabic) {
+                        "سجّل الدخول بحساب الكابتن المعتمد لاستلام طلبات رَفِيف وتوصيلها بأناقة وفي الموعد."
+                    } else {
+                        "Sign in with your RAFIF Captain account to accept and deliver orders smoothly."
+                    }
+                    RafifEntryMode.UNIFIED_ECOSYSTEM -> if (isArabic) {
+                        "سجّلي الدخول عبر حساب Google للاستمتاع بتجربة رَفِيف الكاملة للتسوق الفاخر والتوصيل الأنيق."
+                    } else {
+                        "Sign in with Google to enjoy the complete RAFIF luxury shopping and delivery experience."
+                    }
+                }
                 Text(
-                    text = if (isArabic)
-                        "سجّلي الدخول عبر حساب Google للوصول إلى تجربة التسوق، لوحة الإدارة، ومنظومة الكابتن ببيانات متزامنة لحظياً."
-                    else
-                        "Sign in with Google to access Customer shopping, Admin orchestration, and Captain delivery on a single synced cloud backend.",
+                    text = welcomeCopy,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MutedMauve,
                     textAlign = TextAlign.Center
@@ -458,7 +479,7 @@ fun RafifAuthScreen(
                 ) {
                     Icon(Icons.Rounded.Shield, contentDescription = null, tint = HotPink, modifier = Modifier.size(16.dp))
                     Text(
-                        text = if (isArabic) "حماية مشفرة عبر Firebase Auth & Firestore" else "Secured by Firebase Auth & Firestore",
+                        text = if (isArabic) "حسابكِ محمي وموثّق من رَفِيف" else "Protected & verified by RAFIF",
                         style = MaterialTheme.typography.labelSmall,
                         color = MutedMauve
                     )

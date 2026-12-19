@@ -387,7 +387,7 @@ fun CartScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             RafifPrimaryButton(
-                                text = if (isArabic) "إتمام الطلب • الدفع عند الاستلام" else "Proceed to Checkout • COD",
+                                text = if (isArabic) "إتمام الطلب • الدفع عند الاستلام" else "Proceed to Checkout • Cash on Delivery",
                                 enabled = meetsMinOrder,
                                 onClick = onCheckout,
                                 modifier = Modifier
@@ -788,7 +788,7 @@ fun CheckoutScreen(
                             Icon(Icons.Rounded.Payments, contentDescription = null, tint = DeepRaspberry)
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(if (isArabic) "الدفع نقداً عند الاستلام" else "Cash on Delivery (COD)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
+                            Text(if (isArabic) "الدفع نقداً عند الاستلام" else "Cash on Delivery", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
                             Text(if (isArabic) "ادفعي عند استلام طلبكِ مع فحص المنتج" else "Pay cash when your RAFIF box arrives", style = MaterialTheme.typography.bodySmall, color = MutedMauve)
                         }
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessEmerald)

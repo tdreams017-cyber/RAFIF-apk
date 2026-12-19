@@ -1,5 +1,7 @@
 package com.rafif.core.ui.components
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -50,14 +52,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -123,12 +128,55 @@ fun RafifImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop
 ) {
-    Image(
-        painter = painterResource(id = resolveRafifImage(imageKey)),
-        contentDescription = contentDescription,
-        modifier = modifier,
-        contentScale = contentScale
-    )
+    when {
+        imageKey.startsWith("data:image", ignoreCase = true) -> {
+            val decoded = remember(imageKey) {
+                try {
+                    val payload = imageKey.substringAfter("base64,", "")
+                    if (payload.isBlank()) null
+                    else {
+                        val bytes = Base64.decode(payload, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (decoded != null) {
+                Image(
+                    bitmap = decoded,
+                    contentDescription = contentDescription,
+                    modifier = modifier,
+                    contentScale = contentScale
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = resolveRafifImage(imageKey)),
+                    contentDescription = contentDescription,
+                    modifier = modifier,
+                    contentScale = contentScale
+                )
+            }
+        }
+        imageKey.startsWith("http://", ignoreCase = true) || imageKey.startsWith("https://", ignoreCase = true) -> {
+            AsyncImage(
+                model = imageKey,
+                contentDescription = contentDescription,
+                placeholder = painterResource(id = R.drawable.img_hero_banner),
+                error = painterResource(id = R.drawable.img_hero_banner),
+                modifier = modifier,
+                contentScale = contentScale
+            )
+        }
+        else -> {
+            Image(
+                painter = painterResource(id = resolveRafifImage(imageKey)),
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale
+            )
+        }
+    }
 }
 
 @Composable

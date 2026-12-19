@@ -118,7 +118,7 @@ fun CategoriesScreen(
             color = DeepPlum
         )
         Text(
-            text = if (isArabic) "أقسام رئيسية وفرعية تُدار مباشرة من تطبيق الإدارة" else "Main & sub-departments synced live from Admin",
+            text = if (isArabic) "تشكيلات رَفِيف المختارة بعناية" else "Curated luxury departments",
             style = MaterialTheme.typography.bodySmall,
             color = MutedMauve
         )

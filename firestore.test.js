@@ -435,3 +435,128 @@ test("Orders, Captain claim/reject/delivery/failure, and SystemSettings", async 
   await assertSucceeds(custDb.collection("systemSettings").doc("platform").get());
   await assertFails(custDb.collection("systemSettings").doc("platform").update({ minOrderIqd: 0, updatedAt: nowPast(50) }));
 });
+
+test("Uploaded Data URI photos (products, banners, categories, cart) and Captain notifications", async () => {
+  const adminDb = adminCtx().firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const capDb = testEnv.authenticatedContext(CAPTAIN_UID).firestore();
+  const ts = nowPast();
+  const sampleDataUri = "data:image/jpeg;base64," + "A".repeat(4096);
+
+  await assertSucceeds(
+    adminDb.collection("captains").doc(CAPTAIN_UID).set({
+      captainId: CAPTAIN_UID,
+      name: "Zaid Captain",
+      phone: "07701112223",
+      vehicle: "Kia Optima",
+      zone: "Baghdad",
+      online: true,
+      active: true,
+      completedDeliveries: 0,
+      earningsIqd: 0,
+      rating: 5.0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_photo").set({
+      nameAr: "قسم بالصورة",
+      nameEn: "Photo Category",
+      iconKey: "local_mall",
+      imageKey: sampleDataUri,
+      sortOrder: 1,
+      visible: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("banners").doc("ban_photo").set({
+      titleAr: "بنر موسمي",
+      titleEn: "Seasonal Banner",
+      subtitleAr: "خصومات حصرية",
+      subtitleEn: "Exclusive offers",
+      imageKey: sampleDataUri,
+      targetCategoryId: "cat_photo",
+      sortOrder: 1,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("products").doc("prod_photo").set({
+      nameAr: "فستان مرفوع",
+      nameEn: "Uploaded Dress",
+      descriptionAr: "وصف",
+      descriptionEn: "Desc",
+      categoryId: "cat_photo",
+      priceIqd: 85000,
+      originalPriceIqd: 100000,
+      discountPercent: 15,
+      stock: 5,
+      rating: 4.9,
+      reviewCount: 1,
+      imageKey: sampleDataUri,
+      galleryKeys: [sampleDataUri],
+      sizes: ["M"],
+      colors: ["#A71950"],
+      tag: "NEW_ARRIVAL",
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    custDb.collection("users").doc(CUSTOMER_UID).collection("cart").doc("cart_photo").set({
+      productId: "prod_photo",
+      nameAr: "فستان مرفوع",
+      nameEn: "Uploaded Dress",
+      imageKey: sampleDataUri,
+      unitPriceIqd: 85000,
+      quantity: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    custDb.collection("users").doc(CUSTOMER_UID).collection("favorites").doc("prod_photo").set({
+      productId: "prod_photo",
+      nameAr: "فستان مرفوع",
+      nameEn: "Uploaded Dress",
+      priceIqd: 85000,
+      imageKey: sampleDataUri,
+      createdAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    capDb.collection("users").doc(CUSTOMER_UID).collection("notifications").doc("ntf_cap_1").set({
+      titleAr: "طلبكِ في الطريق",
+      titleEn: "Order On The Way",
+      bodyAr: "الكابتن في طريقه إليكِ",
+      bodyEn: "Captain is heading to you",
+      read: false,
+      createdAt: ts,
+    })
+  );
+
+  await assertFails(
+    otherDb.collection("users").doc(CUSTOMER_UID).collection("notifications").doc("ntf_spoof").set({
+      titleAr: "سبام",
+      titleEn: "Spam",
+      bodyAr: "سبام",
+      bodyEn: "Spam",
+      read: false,
+      createdAt: ts,
+    })
+  );
+});
+

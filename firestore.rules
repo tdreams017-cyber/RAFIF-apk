@@ -115,7 +115,7 @@ service cloud.firestore {
              data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 60 &&
              (!('parentId' in data) || (data.parentId is string && data.parentId.size() <= 128)) &&
              data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
-             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 60 &&
+             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 250000 &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
              data.visible is bool;
     }
@@ -132,7 +132,7 @@ service cloud.firestore {
              data.stock is int && data.stock >= 0 && data.stock <= 100000 &&
              data.rating is number && data.rating >= 0 && data.rating <= 5 &&
              data.reviewCount is int && data.reviewCount >= 0 &&
-             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 200 &&
+             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 250000 &&
              (!('galleryKeys' in data) || isBoundedStringList(data.galleryKeys, 10)) &&
              (!('sizes' in data) || isBoundedStringList(data.sizes, 15)) &&
              (!('colors' in data) || isBoundedStringList(data.colors, 15)) &&
@@ -145,7 +145,7 @@ service cloud.firestore {
              data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 100 &&
              data.subtitleAr is string && data.subtitleAr.size() <= 200 &&
              data.subtitleEn is string && data.subtitleEn.size() <= 200 &&
-             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 200 &&
+             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 250000 &&
              (!('targetCategoryId' in data) || (data.targetCategoryId is string && data.targetCategoryId.size() <= 128)) &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
              data.active is bool;
@@ -164,7 +164,7 @@ service cloud.firestore {
       return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
              data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 120 &&
              data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 120 &&
-             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 200 &&
+             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 250000 &&
              data.unitPriceIqd is int && data.unitPriceIqd >= 0 && data.unitPriceIqd <= 100000000 &&
              data.quantity is int && data.quantity >= 1 && data.quantity <= 99 &&
              (!('selectedSize' in data) || (data.selectedSize is string && data.selectedSize.size() <= 30)) &&
@@ -176,7 +176,7 @@ service cloud.firestore {
              data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 120 &&
              data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 120 &&
              data.priceIqd is int && data.priceIqd >= 0 && data.priceIqd <= 100000000 &&
-             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 200;
+             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 250000;
     }
 
     function isValidOrderStatus(status) {
@@ -372,7 +372,7 @@ service cloud.firestore {
       match /notifications/{notificationId} {
         allow list: if isOwner(userId) || isAdmin();
         allow get: if isValidId(notificationId) && (isOwner(userId) || isAdmin());
-        allow create: if isValidId(notificationId) && (isOwner(userId) || isAdmin()) &&
+        allow create: if isValidId(notificationId) && (isOwner(userId) || isAdmin() || isActiveCaptainUser()) &&
                          incoming().keys().hasAll(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'read', 'createdAt']) &&
                          incoming().keys().hasOnly(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'read', 'createdAt']) &&
                          isValidTimestamp(incoming().createdAt) &&

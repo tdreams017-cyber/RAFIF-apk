@@ -1,6 +1,10 @@
 package com.rafif.core.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -66,10 +70,14 @@ import com.rafif.core.R
 import com.rafif.core.auth.attemptAutoSignIn
 import com.rafif.core.auth.signOut
 import com.rafif.core.data.AppRole
+import com.rafif.core.data.OrderStatus
 import com.rafif.core.data.Product
 import com.rafif.core.data.RafifEntryMode
 import com.rafif.core.data.RafifRepository
 import com.rafif.core.data.UiState
+import com.rafif.core.ui.components.ensureRafifNotificationChannel
+import com.rafif.core.ui.components.hasNotificationPermission
+import com.rafif.core.ui.components.showRafifSystemNotification
 import com.rafif.core.ui.screens.AddressBookScreen
 import com.rafif.core.ui.screens.AdminAppScreen
 import com.rafif.core.ui.screens.AllProductsSearchScreen
@@ -168,6 +176,7 @@ fun RafifApp(entryMode: RafifEntryMode = RafifEntryMode.UNIFIED_ECOSYSTEM) {
                     )
                     EntryStage.AUTH -> RafifAuthScreen(
                         isArabic = preAuthArabic,
+                        entryMode = entryMode,
                         onToggleLang = { preAuthArabic = !preAuthArabic },
                         onAuthSuccess = { currentUser = Firebase.auth.currentUser }
                     )
@@ -274,6 +283,85 @@ private fun RafifWorkspace(
     var subScreen by remember { mutableStateOf<CustomerSubScreen>(CustomerSubScreen.None) }
     var showCaptainSupport by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        ensureRafifNotificationChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Track real-time unread customer notifications and raise native system-tray alerts
+    var seededNotifBaseline by remember { mutableStateOf(false) }
+    val notifiedNotifIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(notifications, isArabic) {
+        if (!seededNotifBaseline) {
+            notifications.forEach { notifiedNotifIds.add(it.id) }
+            if (notificationsState is UiState.Success) {
+                seededNotifBaseline = true
+            }
+        } else {
+            notifications
+                .filter { !it.read && notifiedNotifIds.add(it.id) }
+                .forEach { item ->
+                    showRafifSystemNotification(
+                        context = context,
+                        notificationId = item.id.hashCode(),
+                        title = if (isArabic) item.titleAr else item.titleEn,
+                        body = if (isArabic) item.bodyAr else item.bodyEn
+                    )
+                }
+        }
+    }
+
+    // Track new pickup orders for active/online Captain
+    var seededCaptainBaseline by remember { mutableStateOf(false) }
+    val notifiedPickupIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(captainOrders, appRole, captainOnline, isArabic) {
+        val readyPickups = captainOrders.filter { it.parsedStatus == OrderStatus.READY_FOR_PICKUP && it.captainId.isBlank() }
+        if (!seededCaptainBaseline) {
+            readyPickups.forEach { notifiedPickupIds.add(it.id) }
+            if (captainOrders.isNotEmpty()) seededCaptainBaseline = true
+        } else if (appRole == AppRole.CAPTAIN && captainOnline) {
+            readyPickups
+                .filter { notifiedPickupIds.add(it.id) }
+                .forEach { ord ->
+                    showRafifSystemNotification(
+                        context = context,
+                        notificationId = ("pickup_${ord.id}").hashCode(),
+                        title = if (isArabic) "طلب جديد جاهز للتوصيل • ${ord.orderNumber}" else "New Pickup Ready • ${ord.orderNumber}",
+                        body = ord.deliveryAddress
+                    )
+                }
+        }
+    }
+
+    // Track new incoming orders for Admin
+    var seededAdminBaseline by remember { mutableStateOf(false) }
+    val notifiedAdminOrderIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(adminOrders, appRole, isAdminUser, isArabic) {
+        val incoming = adminOrders.filter { it.parsedStatus == OrderStatus.RECEIVED }
+        if (!seededAdminBaseline) {
+            incoming.forEach { notifiedAdminOrderIds.add(it.id) }
+            if (adminOrders.isNotEmpty()) seededAdminBaseline = true
+        } else if (appRole == AppRole.ADMIN && isAdminUser) {
+            incoming
+                .filter { notifiedAdminOrderIds.add(it.id) }
+                .forEach { ord ->
+                    showRafifSystemNotification(
+                        context = context,
+                        notificationId = ("admin_ord_${ord.id}").hashCode(),
+                        title = if (isArabic) "طلب جديد في رَفِيف • ${ord.orderNumber}" else "New RAFIF Order • ${ord.orderNumber}",
+                        body = "${ord.customerName} • ${ord.deliveryAddress}"
+                    )
+                }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
@@ -499,7 +587,10 @@ private fun RafifWorkspace(
                                 isArabic = isArabic,
                                 notifications = notifications,
                                 onBack = { subScreen = CustomerSubScreen.None },
-                                onMarkRead = { viewModel.markNotificationRead(it) }
+                                onMarkRead = { viewModel.markNotificationRead(it) },
+                                onMarkAllRead = {
+                                    viewModel.markAllNotificationsRead(notifications.filter { !it.read }.map { it.id })
+                                }
                             )
 
                             CustomerSubScreen.Support -> SupportChatScreen(

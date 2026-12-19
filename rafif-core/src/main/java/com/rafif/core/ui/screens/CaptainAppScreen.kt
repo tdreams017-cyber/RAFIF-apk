@@ -159,7 +159,7 @@ fun CaptainAppScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    if (isOnline) (if (isArabic) "متاح" else "ONLINE") else (if (isArabic) "غير متاح" else "OFFLINE"),
+                                    if (isOnline) (if (isArabic) "متاح" else "Available") else (if (isArabic) "غير متاح" else "Unavailable"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = PureWhite
                                 )
@@ -308,11 +308,11 @@ fun CaptainAppScreen(
                         title = if (isOnline) {
                             if (isArabic) "بانتظار مهام توصيل" else "Ready for delivery missions"
                         } else {
-                            if (isArabic) "أنت غير متاح حالياً" else "You are currently Offline"
+                            if (isArabic) "أنت غير متاح حالياً" else "You are currently Unavailable"
                         },
-                        message = if (isArabic) "الطلبات المعينة لكِ أو المتاحة للاستلام ستظهر هنا مباشرة"
+                        message = if (isArabic) "الطلبات المعينة لك أو المتاحة للاستلام ستظهر هنا مباشرة"
                         else "Assigned orders and available pickups appear here live",
-                        actionLabel = if (!isOnline) (if (isArabic) "تفعيل حالة التوفر" else "Go Online") else null,
+                        actionLabel = if (!isOnline) (if (isArabic) "تفعيل حالة التوفر" else "Go Available") else null,
                         onAction = if (!isOnline) onToggleOnline else null
                     )
                 }
@@ -379,7 +379,7 @@ fun CaptainAppScreen(
                                 Text("${order.customerName} • ${order.customerPhone}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
                                 Text(order.deliveryAddress, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
                                 Text(
-                                    "${if (isArabic) "تحصيل COD:" else "Collect COD:"} ${formatIqd(order.totalIqd, isArabic)}",
+                                    "${if (isArabic) "التحصيل عند الاستلام:" else "Collect on Delivery:"} ${formatIqd(order.totalIqd, isArabic)}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = DeepRaspberry
                                 )
@@ -439,7 +439,7 @@ fun CaptainAppScreen(
                                 }
                                 OrderStatus.ON_WAY_TO_CUSTOMER -> {
                                     RafifPrimaryButton(
-                                        text = if (isArabic) "تأكيد التسليم واستلام المبلغ" else "Confirm Delivery & COD",
+                                        text = if (isArabic) "تأكيد التسليم واستلام المبلغ" else "Confirm Delivery & Payment",
                                         icon = Icons.Rounded.CheckCircle,
                                         height = 54.dp,
                                         onClick = { deliveryConfirmOrder = order },
@@ -505,13 +505,13 @@ fun CaptainAppScreen(
         }
     }
 
-    // Verified COD Delivery Modal
+    // Verified Cash-on-Delivery Modal
     deliveryConfirmOrder?.let { target ->
-        var codCollected by remember { mutableStateOf(false) }
+        var cashCollected by remember { mutableStateOf(false) }
         var note by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { deliveryConfirmOrder = null },
-            title = { Text(if (isArabic) "تأكيد التسليم — ${target.orderNumber}" else "Confirm COD Delivery") },
+            title = { Text(if (isArabic) "تأكيد التسليم — ${target.orderNumber}" else "Confirm Delivery — ${target.orderNumber}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -522,12 +522,12 @@ fun CaptainAppScreen(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
-                            checked = codCollected,
-                            onCheckedChange = { codCollected = it },
+                            checked = cashCollected,
+                            onCheckedChange = { cashCollected = it },
                             colors = CheckboxDefaults.colors(checkedColor = DeepRaspberry)
                         )
                         Text(
-                            if (isArabic) "تم تسليم الطرد واستلام المبلغ كاملاً" else "Box handed over & full COD cash collected",
+                            if (isArabic) "تم تسليم الطرد واستلام المبلغ كاملاً" else "Box handed over & full cash collected",
                             style = MaterialTheme.typography.bodySmall,
                             color = DeepPlum
                         )
@@ -542,12 +542,12 @@ fun CaptainAppScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = codCollected,
+                    enabled = cashCollected,
                     onClick = {
-                        onCompleteDelivery(target, note.ifBlank { "COD verified by Captain" })
+                        onCompleteDelivery(target, note.ifBlank { "Payment verified by Captain" })
                         deliveryConfirmOrder = null
                     }
-                ) { Text(if (isArabic) "تأكيد التسليم" else "Confirm", color = if (codCollected) SuccessEmerald else MutedMauve) }
+                ) { Text(if (isArabic) "تأكيد التسليم" else "Confirm", color = if (cashCollected) SuccessEmerald else MutedMauve) }
             },
             dismissButton = {
                 TextButton(onClick = { deliveryConfirmOrder = null }) { Text(if (isArabic) "إلغاء" else "Cancel") }

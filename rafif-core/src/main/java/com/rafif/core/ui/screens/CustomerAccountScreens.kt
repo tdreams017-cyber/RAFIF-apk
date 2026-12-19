@@ -64,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rafif.core.data.Address
@@ -215,7 +216,7 @@ fun CustomerProfileScreen(
                     ProfileRow(Icons.Rounded.ConfirmationNumber, if (isArabic) "العروض والكوبونات" else "Offers & Coupons", onOpenOffers)
                     ProfileRow(Icons.AutoMirrored.Rounded.Chat, if (isArabic) "المحادثة مع خدمة العملاء" else "Customer Support Chat", onOpenSupport)
                     ProfileRow(Icons.Rounded.Notifications, if (isArabic) "الإشعارات" else "Notifications", onOpenNotifications)
-                    ProfileRow(Icons.Rounded.Palette, if (isArabic) "دليل هوية وشعارات رفيف" else "RAFIF Brand & Logo System", onOpenBrandKit)
+                    ProfileRow(Icons.Rounded.Palette, if (isArabic) "قصة رَفِيف وهويتنا" else "RAFIF Story & Identity", onOpenBrandKit)
                     ProfileRow(Icons.Rounded.Security, if (isArabic) "إعدادات الحساب والخصوصية" else "Account & Privacy Settings", onOpenSettings)
                 }
             }
@@ -328,7 +329,7 @@ fun OrdersTrackingScreen(
                                 color = MutedMauve
                             )
                             Text(
-                                "${formatIqd(order.totalIqd, isArabic)} • ${order.itemCount} ${if (isArabic) "منتجات" else "items"} • COD",
+                                "${formatIqd(order.totalIqd, isArabic)} • ${order.itemCount} ${if (isArabic) "منتجات" else "items"} • ${if (isArabic) "الدفع عند الاستلام" else "Cash on Delivery"}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = DeepRaspberry
                             )
@@ -638,8 +639,10 @@ fun NotificationsScreen(
     isArabic: Boolean,
     notifications: List<NotificationItem>,
     onBack: () -> Unit,
-    onMarkRead: (String) -> Unit
+    onMarkRead: (String) -> Unit,
+    onMarkAllRead: () -> Unit = {}
 ) {
+    val hasUnread = notifications.any { !it.read }
     Column(modifier = Modifier.fillMaxSize().background(IvoryPink)) {
         SimpleSubHeader(if (isArabic) "الإشعارات" else "Notifications", onBack)
         if (notifications.isEmpty()) {
@@ -653,6 +656,25 @@ fun NotificationsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (hasUnread) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = onMarkAllRead,
+                                modifier = Modifier.testTag("mark_all_read_button")
+                            ) {
+                                Text(
+                                    if (isArabic) "تحديد الكل كمقروء" else "Mark All Read",
+                                    color = DeepRaspberry,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
                 items(notifications, key = { it.id }) { n ->
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -662,9 +684,24 @@ fun NotificationsScreen(
                             .fillMaxWidth()
                             .clickable { onMarkRead(n.id) }
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (isArabic) n.titleAr else n.titleEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
-                            Text(if (isArabic) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!n.read) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 6.dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(DeepRaspberry)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(if (isArabic) n.titleAr else n.titleEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
+                                Text(if (isArabic) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
+                            }
                         }
                     }
                 }
@@ -759,7 +796,7 @@ fun SupportChatScreen(
 @Composable
 fun BrandKitScreen(isArabic: Boolean, onBack: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().background(IvoryPink)) {
-        SimpleSubHeader(if (isArabic) "هوية رَفِيف ونظام التصميم" else "RAFIF Brand & Design System", onBack)
+        SimpleSubHeader(if (isArabic) "قصة رَفِيف وهويتنا" else "RAFIF Story & Identity", onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { RafifBrandIdentityShowcase(isArabic = isArabic) }
             item {
@@ -769,9 +806,13 @@ fun BrandKitScreen(isArabic: Boolean, onBack: () -> Unit) {
                     border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (isArabic) "الخطوط المعتمدة" else "Typography System", style = MaterialTheme.typography.titleMedium, color = DeepPlum)
-                        Text("العربية: Alexandria (Display) • IBM Plex Sans Arabic (Body)", style = MaterialTheme.typography.bodyMedium, color = MutedMauve)
-                        Text("English: Manrope (Display) • Plus Jakarta Sans (Body)", style = MaterialTheme.typography.bodyMedium, color = MutedMauve)
+                        Text(if (isArabic) "حِرفية التغليف والفخامة" else "Boutique Craftsmanship", style = MaterialTheme.typography.titleMedium, color = DeepPlum)
+                        Text(
+                            if (isArabic) "كل قطعة من رَفِيف تصل بتغليف وردي فاخر ولمسة عطرية خاصة، لتعيشي تجربة استلام لا تُنسى."
+                            else "Every RAFIF piece arrives in signature rose-plum luxury packaging with curated care for an unforgettable unboxing moment.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MutedMauve
+                        )
                     }
                 }
             }
@@ -819,7 +860,7 @@ fun PrivacySettingsScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Language, contentDescription = null, tint = DeepRaspberry)
-                                Text(if (isArabic) "اللغة العربية (RTL)" else "Arabic Language (RTL)", color = DeepPlum)
+                                Text(if (isArabic) "اللغة العربية" else "Arabic Language", color = DeepPlum)
                             }
                             Switch(
                                 checked = isArabic,
@@ -830,7 +871,7 @@ fun PrivacySettingsScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Stars, contentDescription = null, tint = DeepRaspberry)
-                                Text(if (isArabic) "تقليل الحركة (Accessibility)" else "Reduced Motion", color = DeepPlum)
+                                Text(if (isArabic) "تقليل الحركة" else "Calm Animations", color = DeepPlum)
                             }
                             Switch(
                                 checked = reducedMotion,

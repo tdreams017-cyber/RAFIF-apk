@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rafif.core.data.AdminMember
@@ -54,6 +58,8 @@ import com.rafif.core.data.InventoryLog
 import com.rafif.core.data.Review
 import com.rafif.core.data.SystemSettings
 import com.rafif.core.data.UserProfile
+import com.rafif.core.ui.components.RafifImage
+import com.rafif.core.ui.components.RafifImagePickerSection
 import com.rafif.core.ui.components.RafifPrimaryButton
 import com.rafif.core.ui.components.RafifSecondaryButton
 import com.rafif.core.ui.components.formatIqd
@@ -81,6 +87,7 @@ fun AdminMarketingTab(
     onBroadcastNotification: (titleAr: String, titleEn: String, bodyAr: String, bodyEn: String) -> Unit
 ) {
     var showBannerDialog by remember { mutableStateOf(false) }
+    var editingBanner by remember { mutableStateOf<Banner?>(null) }
     var showCouponDialog by remember { mutableStateOf(false) }
     var showBroadcastDialog by remember { mutableStateOf(false) }
 
@@ -96,7 +103,7 @@ fun AdminMarketingTab(
                     RafifPrimaryButton(
                         text = if (isArabic) "+ بنر إعلاني" else "+ Banner",
                         icon = Icons.Rounded.Add,
-                        onClick = { showBannerDialog = true },
+                        onClick = { editingBanner = null; showBannerDialog = true },
                         modifier = Modifier.weight(1f)
                     )
                     RafifPrimaryButton(
@@ -122,10 +129,25 @@ fun AdminMarketingTab(
         }
         items(banners, key = { it.id }) { b ->
             Surface(shape = RoundedCornerShape(18.dp), color = PureWhite, border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)) {
-                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RafifImage(
+                        imageKey = b.imageKey,
+                        contentDescription = if (isArabic) b.titleAr else b.titleEn,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(68.dp, 48.dp).clip(RoundedCornerShape(10.dp))
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (isArabic) b.titleAr else b.titleEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
                         Text(if (isArabic) b.subtitleAr else b.subtitleEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
+                    }
+                    if (canEdit) {
+                        IconButton(onClick = { editingBanner = b; showBannerDialog = true }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit Banner", tint = DeepPlum)
+                        }
                     }
                     Switch(
                         checked = b.active,
@@ -159,18 +181,31 @@ fun AdminMarketingTab(
     }
 
     if (showBannerDialog) {
-        var titleAr by remember { mutableStateOf("") }
-        var titleEn by remember { mutableStateOf("") }
-        var subAr by remember { mutableStateOf("") }
-        var targetCat by remember { mutableStateOf(categories.firstOrNull()?.id ?: "") }
+        val initBanner = editingBanner
+        var titleAr by remember(initBanner) { mutableStateOf(initBanner?.titleAr ?: "") }
+        var titleEn by remember(initBanner) { mutableStateOf(initBanner?.titleEn ?: "") }
+        var subAr by remember(initBanner) { mutableStateOf(initBanner?.subtitleAr ?: "") }
+        var bannerImageKey by remember(initBanner) { mutableStateOf(initBanner?.imageKey ?: "hero") }
+        var targetCat by remember(initBanner) { mutableStateOf(initBanner?.targetCategoryId ?: categories.firstOrNull()?.id ?: "") }
         AlertDialog(
             onDismissRequest = { showBannerDialog = false },
-            title = { Text(if (isArabic) "إضافة بنر إعلاني" else "Create Banner") },
+            title = { Text(if (initBanner == null) (if (isArabic) "إضافة بنر إعلاني" else "Create Banner") else (if (isArabic) "تعديل البنر الإعلاني" else "Edit Banner")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(titleAr, { titleAr = it }, label = { Text(if (isArabic) "العنوان بالعربية" else "Title (AR)") })
-                    OutlinedTextField(titleEn, { titleEn = it }, label = { Text(if (isArabic) "العنوان بالإنجليزية" else "Title (EN)") })
-                    OutlinedTextField(subAr, { subAr = it }, label = { Text(if (isArabic) "النص الفرعي" else "Subtitle") })
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RafifImagePickerSection(
+                        isArabic = isArabic,
+                        imageKey = bannerImageKey,
+                        titleAr = "صورة البنر الإعلاني",
+                        titleEn = "Banner Photo",
+                        maxDimension = 960,
+                        onImageSelected = { bannerImageKey = it }
+                    )
+                    OutlinedTextField(titleAr, { titleAr = it }, label = { Text(if (isArabic) "العنوان بالعربية" else "Title (AR)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(titleEn, { titleEn = it }, label = { Text(if (isArabic) "العنوان بالإنجليزية" else "Title (EN)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(subAr, { subAr = it }, label = { Text(if (isArabic) "النص الفرعي" else "Subtitle") }, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(categories.take(6), key = { it.id }) { cat ->
                             FilterChip(selected = targetCat == cat.id, onClick = { targetCat = cat.id }, label = { Text(if (isArabic) cat.nameAr else cat.nameEn) })
@@ -181,14 +216,15 @@ fun AdminMarketingTab(
             confirmButton = {
                 TextButton(onClick = {
                     onSaveBanner(
-                        Banner(
+                        (initBanner ?: Banner(
+                            subtitleEn = "Shop now with express Iraq delivery",
+                            sortOrder = (banners.size + 1).toLong()
+                        )).copy(
                             titleAr = titleAr.ifBlank { "عروض رفيف الحصرية" },
                             titleEn = titleEn.ifBlank { "RAFIF Exclusive Deals" },
                             subtitleAr = subAr.ifBlank { "تسوّقي الآن مع توصيل سريع" },
-                            subtitleEn = "Shop now with express Iraq delivery",
-                            imageKey = "hero",
-                            targetCategoryId = targetCat,
-                            sortOrder = (banners.size + 1).toLong()
+                            imageKey = bannerImageKey,
+                            targetCategoryId = targetCat
                         )
                     )
                     showBannerDialog = false
@@ -307,7 +343,7 @@ fun AdminSupportTab(
                             }
                         ) {
                             Text(
-                                u.accountStatus,
+                                if (isSuspended) (if (isArabic) "موقوف" else "Suspended") else (if (isArabic) "نشط" else "Active"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (isSuspended) ErrorCrimson else SuccessEmerald,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -318,12 +354,17 @@ fun AdminSupportTab(
             }
 
             "COMPLAINTS" -> items(complaints, key = { it.id }) { cmp ->
+                val cmpStatusLabel = when (cmp.status) {
+                    "RESOLVED" -> if (isArabic) "تم الحل" else "Resolved"
+                    "IN_PROGRESS" -> if (isArabic) "قيد المتابعة" else "In Progress"
+                    else -> if (isArabic) "مفتوحة" else "Open"
+                }
                 Surface(shape = RoundedCornerShape(18.dp), color = PureWhite, border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(cmp.subject, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
                             Surface(shape = RoundedCornerShape(50), color = if (cmp.status == "RESOLVED") SuccessSoft else SoftBlush) {
-                                Text(cmp.status, style = MaterialTheme.typography.labelSmall, color = if (cmp.status == "RESOLVED") SuccessEmerald else DeepRaspberry, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                Text(cmpStatusLabel, style = MaterialTheme.typography.labelSmall, color = if (cmp.status == "RESOLVED") SuccessEmerald else DeepRaspberry, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
                         }
                         Text("${cmp.userName} • ${cmp.orderNumber}", style = MaterialTheme.typography.labelSmall, color = MutedMauve)
@@ -374,7 +415,12 @@ fun AdminSupportTab(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("OPEN", "IN_PROGRESS", "RESOLVED")) { st ->
-                            FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st) })
+                            val stLabel = when (st) {
+                                "RESOLVED" -> if (isArabic) "تم الحل" else "Resolved"
+                                "IN_PROGRESS" -> if (isArabic) "قيد المتابعة" else "In Progress"
+                                else -> if (isArabic) "مفتوحة" else "Open"
+                            }
+                            FilterChip(selected = status == st, onClick = { status = st }, label = { Text(stLabel) })
                         }
                     }
                     OutlinedTextField(note, { note = it }, label = { Text(if (isArabic) "ملاحظة الحل" else "Resolution Note") })
@@ -461,22 +507,23 @@ fun AdminFleetRbacTab(
 
         if (canManageRbac) {
             item {
-                Text(if (isArabic) "فريق الإدارة والصلاحيات (RBAC)" else "Admin Staff & RBAC Roles", style = MaterialTheme.typography.titleLarge, color = DeepPlum)
+                Text(if (isArabic) "فريق الإدارة والصلاحيات" else "Management Team & Access", style = MaterialTheme.typography.titleLarge, color = DeepPlum)
             }
             item {
                 RafifSecondaryButton(
-                    text = if (isArabic) "+ تعيين صلاحية مشرف (UID)" else "+ Assign Admin Staff (UID)",
+                    text = if (isArabic) "+ تعيين صلاحية عضو جديد" else "+ Assign Team Role",
                     icon = Icons.Rounded.Add,
                     onClick = { showAdminDialog = true },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             items(admins, key = { it.id }) { adm ->
+                val roleInfo = AdminRole.fromRaw(adm.role)
                 Surface(shape = RoundedCornerShape(16.dp), color = PureWhite, border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)) {
                     Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("${adm.name} (${adm.role})", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
-                            Text("${adm.email} • UID: ${adm.id.take(10)}...", style = MaterialTheme.typography.labelSmall, color = MutedMauve)
+                            Text("${adm.name} • ${if (isArabic) roleInfo.labelAr else roleInfo.labelEn}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
+                            Text("${adm.email} • #${adm.id.take(8)}", style = MaterialTheme.typography.labelSmall, color = MutedMauve)
                         }
                         Switch(
                             checked = adm.active,
@@ -500,7 +547,7 @@ fun AdminFleetRbacTab(
             title = { Text(if (isArabic) "إضافة كابتن" else "Add Captain") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(uid, { uid = it }, label = { Text(if (isArabic) "معرّف الحساب (اختياري)" else "Firebase UID (optional)") })
+                    OutlinedTextField(uid, { uid = it }, label = { Text(if (isArabic) "معرّف العضو (اختياري)" else "Member Reference (optional)") })
                     OutlinedTextField(name, { name = it }, label = { Text(if (isArabic) "اسم الكابتن" else "Captain Name") })
                     OutlinedTextField(phone, { phone = it }, label = { Text(if (isArabic) "رقم الهاتف" else "Phone") })
                     OutlinedTextField(vehicle, { vehicle = it }, label = { Text(if (isArabic) "المركبة" else "Vehicle") })
@@ -537,7 +584,7 @@ fun AdminFleetRbacTab(
             title = { Text(if (isArabic) "تعيين مشرف جديد" else "Assign Admin Member") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(uid, { uid = it }, label = { Text("Firebase Auth UID") })
+                    OutlinedTextField(uid, { uid = it }, label = { Text(if (isArabic) "معرّف العضو" else "Member Reference") })
                     OutlinedTextField(email, { email = it }, label = { Text(if (isArabic) "البريد الإلكتروني" else "Email") })
                     OutlinedTextField(name, { name = it }, label = { Text(if (isArabic) "الاسم" else "Name") })
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -597,10 +644,10 @@ fun AdminSettingsLogsTab(
                     FilterChip(selected = subTab == "SETTINGS", onClick = { subTab = "SETTINGS" }, label = { Text(if (isArabic) "إعدادات المتجر" else "Platform Settings") })
                 }
                 item {
-                    FilterChip(selected = subTab == "INVENTORY", onClick = { subTab = "INVENTORY" }, label = { Text(if (isArabic) "سجل المخزون (${inventoryLogs.size})" else "Inventory Logs (${inventoryLogs.size})") })
+                    FilterChip(selected = subTab == "INVENTORY", onClick = { subTab = "INVENTORY" }, label = { Text(if (isArabic) "حركة المخزون (${inventoryLogs.size})" else "Stock History (${inventoryLogs.size})") })
                 }
                 item {
-                    FilterChip(selected = subTab == "AUDIT", onClick = { subTab = "AUDIT" }, label = { Text(if (isArabic) "سجل التدقيق (${auditLogs.size})" else "Audit Logs (${auditLogs.size})") })
+                    FilterChip(selected = subTab == "AUDIT", onClick = { subTab = "AUDIT" }, label = { Text(if (isArabic) "سجل النشاط (${auditLogs.size})" else "Activity History (${auditLogs.size})") })
                 }
             }
         }
@@ -609,7 +656,7 @@ fun AdminSettingsLogsTab(
             "SETTINGS" -> item {
                 Surface(shape = RoundedCornerShape(20.dp), color = PureWhite, border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!canManageSystem) PermissionNoticeCard(isArabic, "Super Admin / Admin")
+                        if (!canManageSystem) PermissionNoticeCard(isArabic, "General Manager / Admin")
                         OutlinedTextField(storeAr, { storeAr = it }, label = { Text(if (isArabic) "اسم المتجر" else "Store Name") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(phone, { phone = it }, label = { Text(if (isArabic) "هاتف الدعم" else "Support Phone") }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -668,10 +715,11 @@ fun AdminSettingsLogsTab(
             }
 
             "AUDIT" -> items(auditLogs, key = { it.id }) { aud ->
+                val roleInfo = AdminRole.fromRaw(aud.actorRole)
                 Surface(shape = RoundedCornerShape(16.dp), color = PureWhite, border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)) {
                     Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("${aud.action} • ${aud.actorRole}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepRaspberry)
-                        Text("${aud.actorEmail} → ${aud.targetCollection}/${aud.targetId}", style = MaterialTheme.typography.labelSmall, color = DeepPlum)
+                        Text("${aud.action} • ${if (isArabic) roleInfo.labelAr else roleInfo.labelEn}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepRaspberry)
+                        Text(aud.actorEmail, style = MaterialTheme.typography.labelSmall, color = DeepPlum)
                         if (aud.details.isNotBlank()) Text(aud.details, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
                     }
                 }
