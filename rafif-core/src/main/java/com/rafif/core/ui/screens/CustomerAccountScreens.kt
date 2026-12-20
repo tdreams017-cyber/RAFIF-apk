@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Stars
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -634,6 +636,16 @@ fun OffersScreen(
     }
 }
 
+private fun notificationCategoryMeta(category: String, isArabic: Boolean): Pair<ImageVector, String> =
+    when (category.uppercase()) {
+        "ORDER" -> Icons.Rounded.ReceiptLong to (if (isArabic) "طلب" else "Order")
+        "DELIVERY" -> Icons.Rounded.LocalShipping to (if (isArabic) "توصيل" else "Delivery")
+        "PROMO" -> Icons.Rounded.ConfirmationNumber to (if (isArabic) "عرض خاص" else "Offer")
+        "STAFF" -> Icons.Rounded.VerifiedUser to (if (isArabic) "إداري" else "Team")
+        "ALERT" -> Icons.Rounded.NotificationsActive to (if (isArabic) "تنبيه" else "Alert")
+        else -> Icons.Rounded.Notifications to (if (isArabic) "إشعار" else "Update")
+    }
+
 @Composable
 fun NotificationsScreen(
     isArabic: Boolean,
@@ -676,6 +688,7 @@ fun NotificationsScreen(
                     }
                 }
                 items(notifications, key = { it.id }) { n ->
+                    val (catIcon, catLabel) = notificationCategoryMeta(n.category, isArabic)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (n.read) PureWhite else SoftBlush,
@@ -687,19 +700,46 @@ fun NotificationsScreen(
                         Row(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (!n.read) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 6.dp)
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(DeepRaspberry)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (n.read) SoftBlush else DeepRaspberry),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = catIcon,
+                                    contentDescription = null,
+                                    tint = if (n.read) DeepRaspberry else PureWhite,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(if (isArabic) n.titleAr else n.titleEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        if (isArabic) n.titleAr else n.titleEn,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = DeepPlum,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (n.read) IvoryPink else PureWhite
+                                    ) {
+                                        Text(
+                                            catLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = DeepRaspberry,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(if (isArabic) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
                             }
                         }
@@ -824,11 +864,13 @@ fun BrandKitScreen(isArabic: Boolean, onBack: () -> Unit) {
 fun PrivacySettingsScreen(
     isArabic: Boolean,
     reducedMotion: Boolean,
+    systemAlertsEnabled: Boolean = true,
     profile: UserProfile?,
     systemSettings: SystemSettings,
     onBack: () -> Unit,
     onToggleLang: () -> Unit,
     onToggleReducedMotion: (Boolean) -> Unit,
+    onToggleSystemAlerts: (Boolean) -> Unit = {},
     onUpdateProfile: (String, String) -> Unit,
     onDeleteAccount: () -> Unit
 ) {
@@ -866,6 +908,18 @@ fun PrivacySettingsScreen(
                                 checked = isArabic,
                                 onCheckedChange = { onToggleLang() },
                                 colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = DeepRaspberry)
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = DeepRaspberry)
+                                Text(if (isArabic) "تنبيهات الإشعارات الفورية" else "Push Notifications", color = DeepPlum)
+                            }
+                            Switch(
+                                checked = systemAlertsEnabled,
+                                onCheckedChange = onToggleSystemAlerts,
+                                colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = DeepRaspberry),
+                                modifier = Modifier.testTag("system_alerts_switch")
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

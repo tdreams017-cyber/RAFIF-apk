@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
@@ -38,10 +39,14 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -74,6 +79,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rafif.core.data.AdminMember
+import com.rafif.core.data.AdminNotification
+import com.rafif.core.data.AdminPermission
 import com.rafif.core.data.AdminRole
 import com.rafif.core.data.AppRole
 import com.rafif.core.data.AuditLog
@@ -83,12 +90,14 @@ import com.rafif.core.data.Category
 import com.rafif.core.data.Complaint
 import com.rafif.core.data.Coupon
 import com.rafif.core.data.InventoryLog
+import com.rafif.core.data.NotificationItem
 import com.rafif.core.data.Order
 import com.rafif.core.data.OrderStatus
 import com.rafif.core.data.Product
 import com.rafif.core.data.Review
 import com.rafif.core.data.SystemSettings
 import com.rafif.core.data.UserProfile
+import com.rafif.core.viewmodel.NotificationAudience
 import com.rafif.core.ui.components.AnimatedCounterText
 import com.rafif.core.ui.components.LogoVariant
 import com.rafif.core.ui.components.RafifBrandLockup
@@ -121,8 +130,9 @@ private enum class AdminTab(val labelAr: String, val labelEn: String) {
     CATEGORIES("الأقسام", "Categories"),
     ORDERS("الطلبات", "Orders"),
     MARKETING("التسويق والبنرات", "Marketing"),
+    NOTIFICATIONS("الإشعارات", "Notifications"),
+    HIRING("التوظيف والفريق", "Hiring & Team"),
     SUPPORT("الزبائن والدعم", "Support & Users"),
-    FLEET("الكباتن والفريق", "Delivery & Team"),
     SETTINGS("الإعدادات والنشاط", "Settings & Activity")
 }
 
@@ -143,6 +153,9 @@ fun AdminAppScreen(
     isSuperAdmin: Boolean,
     currentAppRole: AppRole,
     currentAdminRole: AdminRole,
+    effectivePermissions: Set<AdminPermission> = currentAdminRole.defaultPermissions,
+    currentAdminName: String = "",
+    currentAdminEmail: String = "",
     products: List<Product>,
     categories: List<Category>,
     banners: List<Banner>,
@@ -155,6 +168,8 @@ fun AdminAppScreen(
     admins: List<AdminMember>,
     inventoryLogs: List<InventoryLog>,
     auditLogs: List<AuditLog>,
+    adminNotifications: List<AdminNotification> = emptyList(),
+    personalNotifications: List<NotificationItem> = emptyList(),
     systemSettings: SystemSettings,
     onSelectAppRole: (AppRole) -> Unit,
     onSelectAdminRole: (AdminRole) -> Unit,
@@ -162,16 +177,33 @@ fun AdminAppScreen(
     onSaveProduct: (Product) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onSaveCategory: (Category) -> Unit,
+    onDeleteCategory: (String) -> Unit = {},
+    onRestoreDefaultCategories: (Boolean) -> Unit = {},
     onSaveCoupon: (Coupon) -> Unit,
     onSaveBanner: (Banner) -> Unit,
     onBroadcastNotification: (String, String, String, String) -> Unit,
+    onSendTargetedNotification: (
+        audience: NotificationAudience,
+        selectedUserIds: List<String>,
+        category: String,
+        titleAr: String,
+        titleEn: String,
+        bodyAr: String,
+        bodyEn: String
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onMarkAdminNotifRead: (String) -> Unit = {},
+    onMarkAllAdminNotifsRead: () -> Unit = {},
+    onMarkPersonalNotifRead: (String) -> Unit = {},
     onUpdateOrder: (order: Order, status: OrderStatus, captainId: String?, captainName: String?) -> Unit,
     onSaveCaptain: (Captain) -> Unit,
     onUpdateUserStatus: (String, String) -> Unit,
     onResolveComplaint: (String, String, String) -> Unit,
     onModerateReview: (String, Boolean) -> Unit,
     onDeleteReview: (String) -> Unit,
-    onSaveAdminMember: (String, AdminMember) -> Unit,
+    onSaveAdminMember: (String, AdminMember) -> Unit = { _, _ -> },
+    onHireUserAsAdmin: (UserProfile, String, AdminRole, Set<AdminPermission>, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onHireUserAsCaptain: (UserProfile, String, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onRevokeAdminMember: (String) -> Unit = {},
     onSaveSystemSettings: (SystemSettings) -> Unit,
     onSignOut: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -183,8 +215,27 @@ fun AdminAppScreen(
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
+    var categoryToDelete by remember { mutableStateOf<Category?>(null) }
+    var showRestoreCategoriesDialog by remember { mutableStateOf(false) }
     var assignOrder by remember { mutableStateOf<Order?>(null) }
 
+    val canManageProducts = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_PRODUCTS)
+    val canManageOrders = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_ORDERS)
+    val canManageMarketing = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_MARKETING)
+    val canManageSupport = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_SUPPORT)
+    val canManageFleet = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_FLEET) ||
+        effectivePermissions.contains(AdminPermission.MANAGE_ORDERS)
+    val canManageSettings = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_SETTINGS)
+    val canManageHiring = isSuperAdmin && currentAdminRole == AdminRole.SUPER_ADMIN ||
+        effectivePermissions.contains(AdminPermission.MANAGE_HIRING)
+
+    val unreadNotifCount = adminNotifications.count { !it.read } + personalNotifications.count { !it.read }
     val confirmedRevenue = orders.filter { it.parsedStatus == OrderStatus.DELIVERED }.sumOf { it.totalIqd }
     val pendingRevenue = orders.filter {
         it.parsedStatus !in listOf(OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED_DELIVERY)
@@ -209,7 +260,7 @@ fun AdminAppScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         RafifBrandLockup(variant = LogoVariant.LIGHT, compact = true)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = RosePink, modifier = Modifier.size(16.dp))
@@ -220,7 +271,29 @@ fun AdminAppScreen(
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isAdminUser || showRoleSwitcher) {
+                            IconButton(
+                                onClick = { selectedTab = AdminTab.NOTIFICATIONS },
+                                modifier = Modifier.testTag("admin_notifications_button")
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadNotifCount > 0) {
+                                            Badge(containerColor = HotPink) {
+                                                Text("$unreadNotifCount", color = PureWhite)
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Notifications,
+                                        contentDescription = if (isArabic) "الإشعارات" else "Notifications",
+                                        tint = PureWhite
+                                    )
+                                }
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (isAdminUser) SuccessEmerald else WarningAmber
@@ -248,7 +321,10 @@ fun AdminAppScreen(
                     )
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(
+                    modifier = Modifier.testTag("admin_tabs_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     items(AdminTab.entries) { tab ->
                         val active = tab == selectedTab
                         Surface(
@@ -271,8 +347,9 @@ fun AdminAppScreen(
                                         AdminTab.CATEGORIES -> Icons.Rounded.Category
                                         AdminTab.ORDERS -> Icons.Rounded.ReceiptLong
                                         AdminTab.MARKETING -> Icons.Rounded.Campaign
+                                        AdminTab.NOTIFICATIONS -> Icons.Rounded.Notifications
+                                        AdminTab.HIRING -> Icons.Rounded.Badge
                                         AdminTab.SUPPORT -> Icons.Rounded.SupportAgent
-                                        AdminTab.FLEET -> Icons.Rounded.LocalShipping
                                         AdminTab.SETTINGS -> Icons.Rounded.Settings
                                     },
                                     contentDescription = null,
@@ -300,13 +377,25 @@ fun AdminAppScreen(
                     Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = ErrorCrimson, modifier = Modifier.size(48.dp))
                         Text(
-                            if (isArabic) "صلاحية الإدارة مطلوبة" else "Admin Access Required",
+                            if (isArabic) "بانتظار التوظيف ومنح الصلاحيات" else "Awaiting Staff Hiring & Access",
                             style = MaterialTheme.typography.headlineSmall,
                             color = DeepPlum
                         )
+                        if (currentAdminEmail.isNotBlank() || currentAdminName.isNotBlank()) {
+                            Surface(shape = RoundedCornerShape(14.dp), color = SoftBlush, modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    if (currentAdminName.isNotBlank()) {
+                                        Text(currentAdminName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
+                                    }
+                                    if (currentAdminEmail.isNotBlank()) {
+                                        Text(currentAdminEmail, style = MaterialTheme.typography.bodySmall, color = DeepRaspberry)
+                                    }
+                                }
+                            }
+                        }
                         Text(
-                            if (isArabic) "هذه البوابة مخصصة لفريق إدارة رَفِيف المعتمد فقط. يُرجى تسجيل الدخول بحساب الإدارة أو طلب التفعيل."
-                            else "Access is reserved for authorized RAFIF management accounts. Sign in with your management account or request activation.",
+                            if (isArabic) "تم تسجيل حسابك في سجل التوظيف بتطبيق الإدارة. يظهر حسابك الآن لمدير المنصة لتفعيل التوظيف وتحديد صلاحياتك."
+                            else "Your account is now visible in the Admin Hiring Directory. Management can assign your role and permissions to grant access.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MutedMauve
                         )
@@ -348,7 +437,7 @@ fun AdminAppScreen(
                         }
                     }
 
-                    if (isSuperAdmin || currentAdminRole.canManageProducts) {
+                    if (canManageProducts) {
                         item {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
@@ -516,13 +605,12 @@ fun AdminAppScreen(
             }
 
             AdminTab.PRODUCTS -> {
-                val canEdit = currentAdminRole.canManageProducts
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (!canEdit) {
-                        item { PermissionNoticeCard(isArabic, "Product Manager / Admin") }
+                    if (!canManageProducts) {
+                        item { PermissionNoticeCard(isArabic, if (isArabic) "المنتجات والأقسام" else "Products & Categories") }
                     } else {
                         item {
                             RafifPrimaryButton(
@@ -549,7 +637,7 @@ fun AdminAppScreen(
                                     Text(if (isArabic) p.nameAr else p.nameEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${formatIqd(p.priceIqd, isArabic)} • ${if (isArabic) "المخزون:" else "Stock:"} ${p.stock} • ${productTagLabel(p.tag, isArabic)}", style = MaterialTheme.typography.bodySmall, color = DeepRaspberry)
                                 }
-                                if (canEdit) {
+                                if (canManageProducts) {
                                     IconButton(onClick = { editingProduct = p; showProductDialog = true }) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = DeepPlum)
                                     }
@@ -564,21 +652,30 @@ fun AdminAppScreen(
             }
 
             AdminTab.CATEGORIES -> {
-                val canEdit = currentAdminRole.canManageProducts
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (!canEdit) {
-                        item { PermissionNoticeCard(isArabic, "Product Manager / Admin") }
+                    if (!canManageProducts) {
+                        item { PermissionNoticeCard(isArabic, if (isArabic) "المنتجات والأقسام" else "Products & Categories") }
                     } else {
                         item {
-                            RafifPrimaryButton(
-                                text = if (isArabic) "+ إضافة قسم جديد" else "+ Add Category",
-                                icon = Icons.Rounded.Add,
-                                onClick = { editingCategory = null; showCategoryDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RafifPrimaryButton(
+                                    text = if (isArabic) "+ إضافة قسم جديد" else "+ Add Category",
+                                    icon = Icons.Rounded.Add,
+                                    onClick = { editingCategory = null; showCategoryDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                RafifSecondaryButton(
+                                    text = if (isArabic) "استعادة الأقسام الافتراضية" else "Restore Default Categories",
+                                    icon = Icons.Rounded.Replay,
+                                    onClick = { showRestoreCategoriesDialog = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("restore_categories_button")
+                                )
+                            }
                         }
                     }
                     items(categories, key = { it.id }) { cat ->
@@ -593,7 +690,7 @@ fun AdminAppScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 RafifImage(
                                     imageKey = cat.imageKey,
@@ -610,14 +707,20 @@ fun AdminAppScreen(
                                         color = MutedMauve
                                     )
                                 }
-                                if (canEdit) {
+                                if (canManageProducts) {
                                     IconButton(onClick = { editingCategory = cat; showCategoryDialog = true }) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit Category", tint = DeepPlum)
+                                    }
+                                    IconButton(
+                                        onClick = { categoryToDelete = cat },
+                                        modifier = Modifier.testTag("delete_category_${cat.id}")
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete Category", tint = ErrorCrimson)
                                     }
                                 }
                                 Switch(
                                     checked = cat.visible,
-                                    enabled = canEdit,
+                                    enabled = canManageProducts,
                                     onCheckedChange = { onSaveCategory(cat.copy(visible = it)) },
                                     colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = DeepRaspberry)
                                 )
@@ -628,7 +731,6 @@ fun AdminAppScreen(
             }
 
             AdminTab.ORDERS -> {
-                val canManage = currentAdminRole.canManageOrders
                 val filteredOrders = remember(orders, orderFilter) {
                     if (orderFilter == "ALL") orders else orders.filter { it.status == orderFilter }
                 }
@@ -636,8 +738,8 @@ fun AdminAppScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (!canManage) {
-                        item { PermissionNoticeCard(isArabic, "Order Manager / Admin") }
+                    if (!canManageOrders) {
+                        item { PermissionNoticeCard(isArabic, if (isArabic) "إدارة الطلبات" else "Orders & Dispatch") }
                     }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -693,7 +795,7 @@ fun AdminAppScreen(
                                         Text(order.failureReason, style = MaterialTheme.typography.labelSmall, color = ErrorCrimson, modifier = Modifier.padding(8.dp))
                                     }
                                 }
-                                if (canManage) {
+                                if (canManageOrders) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         item {
                                             Surface(
@@ -741,7 +843,7 @@ fun AdminAppScreen(
 
             AdminTab.MARKETING -> AdminMarketingTab(
                 isArabic = isArabic,
-                canEdit = currentAdminRole.canManageMarketing,
+                canEdit = canManageMarketing,
                 banners = banners,
                 coupons = coupons,
                 categories = categories,
@@ -750,9 +852,34 @@ fun AdminAppScreen(
                 onBroadcastNotification = onBroadcastNotification
             )
 
+            AdminTab.NOTIFICATIONS -> AdminNotificationsTab(
+                isArabic = isArabic,
+                canSendAlerts = canManageMarketing,
+                adminNotifications = adminNotifications,
+                personalNotifications = personalNotifications,
+                users = users,
+                onMarkAdminNotifRead = onMarkAdminNotifRead,
+                onMarkAllAdminNotifsRead = onMarkAllAdminNotifsRead,
+                onMarkPersonalNotifRead = onMarkPersonalNotifRead,
+                onSendTargetedNotification = onSendTargetedNotification
+            )
+
+            AdminTab.HIRING -> AdminHiringAndFleetTab(
+                isArabic = isArabic,
+                canManageHiring = canManageHiring,
+                canManageFleet = canManageFleet,
+                users = users,
+                captains = captains,
+                admins = admins,
+                onSaveCaptain = onSaveCaptain,
+                onHireUserAsAdmin = onHireUserAsAdmin,
+                onHireUserAsCaptain = onHireUserAsCaptain,
+                onRevokeAdminMember = onRevokeAdminMember
+            )
+
             AdminTab.SUPPORT -> AdminSupportTab(
                 isArabic = isArabic,
-                canManage = currentAdminRole.canManageSupport,
+                canManage = canManageSupport,
                 users = users,
                 complaints = complaints,
                 reviews = reviews,
@@ -762,19 +889,9 @@ fun AdminAppScreen(
                 onDeleteReview = onDeleteReview
             )
 
-            AdminTab.FLEET -> AdminFleetRbacTab(
-                isArabic = isArabic,
-                canManageRbac = currentAdminRole.canManageRbac,
-                canManageFleet = currentAdminRole.canManageSystem || currentAdminRole.canManageOrders,
-                captains = captains,
-                admins = admins,
-                onSaveCaptain = onSaveCaptain,
-                onSaveAdminMember = onSaveAdminMember
-            )
-
             AdminTab.SETTINGS -> AdminSettingsLogsTab(
                 isArabic = isArabic,
-                canManageSystem = currentAdminRole.canManageSystem,
+                canManageSystem = canManageSettings,
                 settings = systemSettings,
                 inventoryLogs = inventoryLogs,
                 auditLogs = auditLogs,
@@ -1015,6 +1132,102 @@ fun AdminAppScreen(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { assignOrder = null }) { Text(if (isArabic) "إغلاق" else "Close") } }
+        )
+    }
+
+    categoryToDelete?.let { cat ->
+        AlertDialog(
+            onDismissRequest = { categoryToDelete = null },
+            title = { Text(if (isArabic) "حذف القسم" else "Delete Category") },
+            text = {
+                Text(
+                    if (isArabic) "هل تريدين حذف قسم «${cat.nameAr}»؟ يمكنكِ استعادة الأقسام الافتراضية في أي وقت."
+                    else "Delete \"${cat.nameEn}\"? You can restore default categories anytime."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteCategory(cat.id)
+                        categoryToDelete = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_category_button")
+                ) { Text(if (isArabic) "حذف" else "Delete", color = ErrorCrimson) }
+            },
+            dismissButton = {
+                TextButton(onClick = { categoryToDelete = null }) { Text(if (isArabic) "إلغاء" else "Cancel") }
+            }
+        )
+    }
+
+    if (showRestoreCategoriesDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreCategoriesDialog = false },
+            title = { Text(if (isArabic) "استعادة الأقسام الافتراضية" else "Restore Default Categories") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isArabic) "اختاري طريقة استعادة أقسام رَفِيف الافتراضية:"
+                        else "Choose how to restore RAFIF's default departments:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DeepPlum
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = SoftBlush,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onRestoreDefaultCategories(false)
+                                showRestoreCategoriesDialog = false
+                            }
+                            .testTag("restore_keep_custom_button")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                if (isArabic) "استعادة الافتراضي مع الحفاظ على أقسامي" else "Restore Defaults & Keep Added",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = DeepRaspberry
+                            )
+                            Text(
+                                if (isArabic) "يعيد جميع الأقسام الأصلية المحذوفة أو المعدّلة دون حذف الأقسام الجديدة التي أضفتِها"
+                                else "Restores original departments while keeping any extra ones you created",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedMauve
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ErrorSoft,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onRestoreDefaultCategories(true)
+                                showRestoreCategoriesDialog = false
+                            }
+                            .testTag("restore_full_reset_button")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                if (isArabic) "إعادة ضبط كاملة للأقسام الافتراضية" else "Full Reset to Defaults Only",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = ErrorCrimson
+                            )
+                            Text(
+                                if (isArabic) "يحذف أي أقسام إضافية ويعيد قائمة الأقسام الأصلية بالكامل كما كانت"
+                                else "Removes extra custom categories and resets strictly to default departments",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedMauve
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showRestoreCategoriesDialog = false }) { Text(if (isArabic) "إلغاء" else "Cancel") }
+            }
         )
     }
 }

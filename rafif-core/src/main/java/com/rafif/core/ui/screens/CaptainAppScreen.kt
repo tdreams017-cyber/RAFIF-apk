@@ -27,12 +27,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -97,6 +100,7 @@ fun CaptainAppScreen(
     captainProfile: Captain?,
     isOnline: Boolean,
     orders: List<Order>,
+    unreadNotifications: Int = 0,
     onSelectAppRole: (AppRole) -> Unit,
     onToggleOnline: () -> Unit,
     onAcceptOrder: (Order) -> Unit,
@@ -105,6 +109,7 @@ fun CaptainAppScreen(
     onCompleteDelivery: (Order, String) -> Unit,
     onFailDelivery: (Order, String) -> Unit,
     onOpenSupport: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -152,6 +157,26 @@ fun CaptainAppScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier.testTag("captain_notifications_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadNotifications > 0) {
+                                        Badge(containerColor = HotPink) {
+                                            Text("$unreadNotifications", color = PureWhite)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Notifications,
+                                    contentDescription = if (isArabic) "الإشعارات" else "Notifications",
+                                    tint = PureWhite
+                                )
+                            }
+                        }
                         Surface(shape = RoundedCornerShape(50), color = statusBg) {
                             Row(
                                 modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),

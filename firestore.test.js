@@ -560,3 +560,115 @@ test("Uploaded Data URI photos (products, banners, categories, cart) and Captain
   );
 });
 
+test("Granular hiring permissions, category delete/restore, lastEntryApp, and admin_notifications", async () => {
+  const adminDb = adminCtx().firestore();
+  const custDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const staffUid = "hired_staff_99";
+  const staffDb = testEnv.authenticatedContext(staffUid).firestore();
+  const ts = nowPast();
+
+  // Candidate registers with lastEntryApp = 'ADMIN'
+  await assertSucceeds(
+    staffDb.collection("users").doc(staffUid).set({
+      userId: staffUid,
+      displayName: "Maryam Applicant",
+      email: "maryam@rafif.app",
+      loyaltyPoints: 0,
+      preferredLang: "ar",
+      accountStatus: "ACTIVE",
+      lastEntryApp: "ADMIN",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Super Admin hires candidate with CUSTOM role and specific granular permissions (Orders + Support only)
+  await assertSucceeds(
+    adminDb.collection("admins").doc(staffUid).set({
+      email: "maryam@rafif.app",
+      name: "Maryam Applicant",
+      role: "CUSTOM",
+      permissions: ["MANAGE_ORDERS", "MANAGE_SUPPORT"],
+      jobTitle: "Evening Orders Lead",
+      active: true,
+      createdAt: ts,
+    })
+  );
+
+  // Hired staff CAN read users directory & update a complaint, CANNOT create/delete categories or hire admins
+  await assertSucceeds(staffDb.collection("users").get());
+  await assertFails(
+    staffDb.collection("categories").doc("cat_custom_test").set({
+      nameAr: "تجربة",
+      nameEn: "Test",
+      iconKey: "local_mall",
+      imageKey: "fashion",
+      sortOrder: 99,
+      visible: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    staffDb.collection("admins").doc(OTHER_UID).set({
+      email: "other@rafif.app",
+      name: "Other",
+      role: "CUSTOM",
+      permissions: ["MANAGE_ORDERS"],
+      active: true,
+      createdAt: ts,
+    })
+  );
+
+  // Super Admin CAN create and delete categories (for restore flow)
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_custom_test").set({
+      nameAr: "قسم مخصص",
+      nameEn: "Custom Dept",
+      iconKey: "local_mall",
+      imageKey: "fashion",
+      sortOrder: 25,
+      visible: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(adminDb.collection("categories").doc("cat_custom_test").delete());
+
+  // Customer creates an admin notification when placing an order; customer cannot read it, admin/staff can read & mark read
+  await assertSucceeds(
+    custDb.collection("admin_notifications").doc("adm_ntf_1").set({
+      type: "NEW_ORDER",
+      titleAr: "طلب جديد RF-999111",
+      titleEn: "New Order RF-999111",
+      bodyAr: "طلب جديد من نور",
+      bodyEn: "New order from Noor",
+      actorId: CUSTOMER_UID,
+      targetId: "RF-999111",
+      read: false,
+      createdAt: ts,
+    })
+  );
+  await assertFails(custDb.collection("admin_notifications").get());
+  await assertSucceeds(staffDb.collection("admin_notifications").get());
+  await assertSucceeds(
+    adminDb.collection("admin_notifications").doc("adm_ntf_1").update({
+      read: true,
+    })
+  );
+
+  // Admin creates a categorized user notification
+  await assertSucceeds(
+    adminDb.collection("users").doc(staffUid).collection("notifications").doc("ntf_hired").set({
+      titleAr: "تم توظيفكِ في رَفِيف",
+      titleEn: "Welcome to RAFIF Team",
+      bodyAr: "تم منحكِ صلاحيات إدارة الطلبات والدعم",
+      bodyEn: "You have been granted Order & Support access",
+      category: "STAFF",
+      read: false,
+      createdAt: ts,
+    })
+  );
+});
+

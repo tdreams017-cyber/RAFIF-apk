@@ -13,6 +13,7 @@
         "loyaltyPoints": { "type": "integer" },
         "preferredLang": { "type": "string", "enum": ["ar", "en"] },
         "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "lastEntryApp": { "type": "string", "enum": ["CUSTOMER", "ADMIN", "CAPTAIN", "UNIFIED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -224,6 +225,7 @@
         "titleEn": { "type": "string" },
         "bodyAr": { "type": "string" },
         "bodyEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["ORDER", "PROMO", "DELIVERY", "STAFF", "ALERT", "SYSTEM"] },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -264,11 +266,30 @@
       "properties": {
         "email": { "type": "string", "format": "email" },
         "name": { "type": "string" },
-        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "PRODUCT_MANAGER", "ORDER_MANAGER", "SUPPORT_MANAGER", "FINANCE_MANAGER"] },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "PRODUCT_MANAGER", "ORDER_MANAGER", "SUPPORT_MANAGER", "FINANCE_MANAGER", "CUSTOM"] },
+        "permissions": { "type": "array" },
+        "jobTitle": { "type": "string" },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "name", "role", "active", "createdAt"]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Operational notifications routed to RAFIF management team.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["NEW_ORDER", "NEW_COMPLAINT", "CAPTAIN_SIGNUP", "DELIVERY_FAILED", "LOW_STOCK", "SYSTEM"] },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "actorId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "titleAr", "titleEn", "bodyAr", "bodyEn", "actorId", "read", "createdAt"]
     },
     "InventoryLog": {
       "title": "InventoryLog",
@@ -345,6 +366,7 @@
     "/complaints/{complaintId}": { "schema": { "$ref": "#/entities/Complaint" }, "description": "Support complaints." },
     "/inventoryLogs/{logId}": { "schema": { "$ref": "#/entities/InventoryLog" }, "description": "Immutable stock movement history." },
     "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable admin audit log." },
-    "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Dynamic store settings and policies." }
+    "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Dynamic store settings and policies." },
+    "/admin_notifications/{notificationId}": { "schema": { "$ref": "#/entities/AdminNotification" }, "description": "Management notification inbox." }
   }
 }

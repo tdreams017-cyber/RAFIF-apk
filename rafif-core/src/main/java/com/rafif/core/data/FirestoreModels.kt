@@ -25,38 +25,83 @@ enum class AppRole(val labelAr: String, val labelEn: String) {
     CAPTAIN("الكابتن", "Captain")
 }
 
+enum class AdminPermission(val labelAr: String, val labelEn: String) {
+    MANAGE_PRODUCTS("إدارة المنتجات والأقسام", "Products & Categories"),
+    MANAGE_ORDERS("إدارة الطلبات والتوصيل", "Orders & Dispatch"),
+    MANAGE_MARKETING("العروض والبنرات والإشعارات", "Marketing & Alerts"),
+    MANAGE_SUPPORT("الدعم والزبائن والتقييمات", "Support & Customers"),
+    MANAGE_FLEET("إدارة الكباتن", "Delivery Fleet"),
+    MANAGE_SETTINGS("إعدادات المتجر", "Store Settings"),
+    MANAGE_HIRING("التوظيف والصلاحيات", "Hiring & Team Access")
+}
+
 enum class AdminRole(val labelAr: String, val labelEn: String) {
     SUPER_ADMIN("مدير عام", "Super Admin"),
     ADMIN("مدير", "Admin"),
     PRODUCT_MANAGER("مدير المنتجات", "Product Manager"),
     ORDER_MANAGER("مدير الطلبات", "Order Manager"),
     SUPPORT_MANAGER("مدير الدعم", "Support Manager"),
-    FINANCE_MANAGER("مدير المالية", "Finance Manager");
+    FINANCE_MANAGER("مدير المالية", "Finance Manager"),
+    CUSTOM("صلاحيات مخصصة", "Custom Access");
+
+    val defaultPermissions: Set<AdminPermission>
+        get() = when (this) {
+            SUPER_ADMIN -> AdminPermission.entries.toSet()
+            ADMIN -> setOf(
+                AdminPermission.MANAGE_PRODUCTS,
+                AdminPermission.MANAGE_ORDERS,
+                AdminPermission.MANAGE_MARKETING,
+                AdminPermission.MANAGE_SUPPORT,
+                AdminPermission.MANAGE_FLEET,
+                AdminPermission.MANAGE_SETTINGS
+            )
+            PRODUCT_MANAGER -> setOf(AdminPermission.MANAGE_PRODUCTS, AdminPermission.MANAGE_MARKETING)
+            ORDER_MANAGER -> setOf(AdminPermission.MANAGE_ORDERS, AdminPermission.MANAGE_FLEET)
+            SUPPORT_MANAGER -> setOf(AdminPermission.MANAGE_SUPPORT)
+            FINANCE_MANAGER -> setOf(AdminPermission.MANAGE_MARKETING)
+            CUSTOM -> emptySet()
+        }
 
     val canManageProducts: Boolean
-        get() = this in listOf(SUPER_ADMIN, ADMIN, PRODUCT_MANAGER)
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_PRODUCTS)
 
     val canManageOrders: Boolean
-        get() = this in listOf(SUPER_ADMIN, ADMIN, ORDER_MANAGER)
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_ORDERS)
 
     val canManageSupport: Boolean
-        get() = this in listOf(SUPER_ADMIN, ADMIN, SUPPORT_MANAGER)
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_SUPPORT)
 
     val canManageFinance: Boolean
         get() = this in listOf(SUPER_ADMIN, ADMIN, FINANCE_MANAGER)
 
     val canManageMarketing: Boolean
-        get() = this in listOf(SUPER_ADMIN, ADMIN, PRODUCT_MANAGER, FINANCE_MANAGER)
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_MARKETING)
+
+    val canManageFleet: Boolean
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_FLEET)
 
     val canManageSystem: Boolean
-        get() = this in listOf(SUPER_ADMIN, ADMIN)
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_SETTINGS)
 
     val canManageRbac: Boolean
-        get() = this == SUPER_ADMIN
+        get() = defaultPermissions.contains(AdminPermission.MANAGE_HIRING)
 
     companion object {
         fun fromRaw(raw: String?): AdminRole =
             entries.firstOrNull { it.name == raw } ?: ADMIN
+
+        fun resolvePermissions(member: AdminMember?): Set<AdminPermission> {
+            if (member == null || !member.active) return emptySet()
+            val role = fromRaw(member.role)
+            if (role == SUPER_ADMIN) return AdminPermission.entries.toSet()
+            return if (member.permissions.isNotEmpty()) {
+                member.permissions.mapNotNull { key ->
+                    AdminPermission.entries.firstOrNull { it.name == key }
+                }.toSet()
+            } else {
+                role.defaultPermissions
+            }
+        }
     }
 }
 
@@ -90,6 +135,7 @@ data class UserProfile(
     val loyaltyPoints: Long = 0L,
     val preferredLang: String = "ar",
     val accountStatus: String = "ACTIVE",
+    val lastEntryApp: String = "CUSTOMER",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -278,6 +324,22 @@ data class NotificationItem(
     val titleEn: String = "",
     val bodyAr: String = "",
     val bodyEn: String = "",
+    val category: String = "SYSTEM",
+    val read: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminNotification(
+    @DocumentId val id: String = "",
+    val type: String = "SYSTEM",
+    val titleAr: String = "",
+    val titleEn: String = "",
+    val bodyAr: String = "",
+    val bodyEn: String = "",
+    val actorId: String = "",
+    val targetId: String = "",
     val read: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
@@ -313,6 +375,8 @@ data class AdminMember(
     val email: String = "",
     val name: String = "",
     val role: String = "ADMIN",
+    val permissions: List<String> = emptyList(),
+    val jobTitle: String = "",
     val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null
 )

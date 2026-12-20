@@ -79,13 +79,15 @@ class RafifRepository(
         displayName: String,
         email: String,
         photoUrl: String,
-        preferredLang: String
+        preferredLang: String,
+        entryApp: String = "CUSTOMER"
     ): Result<Unit> {
         var docPath = "users/unknown"
         return try {
             val uid = requireUserId()
             val ref = db.collection("users").document(uid)
             docPath = ref.path
+            val safeEntryApp = if (entryApp in listOf("CUSTOMER", "ADMIN", "CAPTAIN", "UNIFIED")) entryApp else "CUSTOMER"
             val snap = ref.get().await()
             if (!snap.exists()) {
                 val safeName = displayName.ifBlank { email.substringBefore("@").ifBlank { "RAFIF Guest" } }.take(80)
@@ -98,10 +100,21 @@ class RafifRepository(
                     "loyaltyPoints" to 0L,
                     "preferredLang" to if (preferredLang == "en") "en" else "ar",
                     "accountStatus" to "ACTIVE",
+                    "lastEntryApp" to safeEntryApp,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
                 ref.set(payload).await()
+            } else {
+                val existingEntry = snap.getString("lastEntryApp").orEmpty()
+                if (existingEntry != safeEntryApp) {
+                    ref.update(
+                        mapOf(
+                            "lastEntryApp" to safeEntryApp,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -239,6 +252,15 @@ class RafifRepository(
                 .logAndRethrow(OperationType.LIST, "users/$userId/notifications", userId)
         )
     }
+
+    fun observeAdminNotifications(): Flow<List<AdminNotification>> =
+        db.collection("admin_notifications")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AdminNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { emit(emptyList()) }
 
     fun observeSupportMessages(userId: String): Flow<List<SupportMessage>> = flow {
         emitAll(
@@ -534,11 +556,20 @@ class RafifRepository(
 
             clearCart()
             createNotification(
-                uid,
-                "تم تأكيد طلبكِ $orderNumber",
-                "Order $orderNumber Confirmed",
-                "نشكركِ للتسوق من رَفِيف. سنبدأ بتجهيز طلبكِ فوراً.",
-                "Thank you for shopping with RAFIF. We're preparing your order now."
+                userId = uid,
+                titleAr = "تم تأكيد طلبكِ $orderNumber",
+                titleEn = "Order $orderNumber Confirmed",
+                bodyAr = "نشكركِ للتسوق من رَفِيف. سنبدأ بتجهيز طلبكِ فوراً.",
+                bodyEn = "Thank you for shopping with RAFIF. We're preparing your order now.",
+                category = "ORDER"
+            )
+            createAdminNotification(
+                type = "NEW_ORDER",
+                titleAr = "طلب جديد $orderNumber",
+                titleEn = "New Order $orderNumber",
+                bodyAr = "$safeCustomerName • $deliveryAddress",
+                bodyEn = "$safeCustomerName • $deliveryAddress",
+                targetId = orderNumber
             )
             Result.success(orderNumber)
         } catch (e: CancellationException) {
@@ -578,23 +609,62 @@ class RafifRepository(
         titleAr: String,
         titleEn: String,
         bodyAr: String,
-        bodyEn: String
+        bodyEn: String,
+        category: String = "SYSTEM"
     ): Result<Unit> {
         var docPath = "users/$userId/notifications"
         return try {
             val id = "ntf_${UUID.randomUUID().toString().take(8)}"
             val ref = db.collection("users").document(userId).collection("notifications").document(id)
             docPath = ref.path
+            val safeCategory = if (category in listOf("ORDER", "PROMO", "DELIVERY", "STAFF", "ALERT", "SYSTEM")) category else "SYSTEM"
             ref.set(
                 mapOf(
                     "titleAr" to titleAr.take(120),
                     "titleEn" to titleEn.take(120),
                     "bodyAr" to bodyAr.take(300),
                     "bodyEn" to bodyEn.take(300),
+                    "category" to safeCategory,
                     "read" to false,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createAdminNotification(
+        type: String,
+        titleAr: String,
+        titleEn: String,
+        bodyAr: String,
+        bodyEn: String,
+        targetId: String = ""
+    ): Result<Unit> {
+        var docPath = "admin_notifications"
+        return try {
+            val uid = requireUserId()
+            val id = "admntf_${UUID.randomUUID().toString().take(8)}"
+            val ref = db.collection("admin_notifications").document(id)
+            docPath = ref.path
+            val safeType = if (type in listOf("NEW_ORDER", "NEW_COMPLAINT", "CAPTAIN_SIGNUP", "DELIVERY_FAILED", "LOW_STOCK", "SYSTEM")) type else "SYSTEM"
+            val payload = mutableMapOf<String, Any>(
+                "type" to safeType,
+                "titleAr" to titleAr.take(120),
+                "titleEn" to titleEn.take(120),
+                "bodyAr" to bodyAr.take(300),
+                "bodyEn" to bodyEn.take(300),
+                "actorId" to uid,
+                "read" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (targetId.isNotBlank()) payload["targetId"] = targetId.take(128)
+            ref.set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -642,6 +712,42 @@ class RafifRepository(
         }
     }
 
+    suspend fun markAdminNotificationRead(notificationId: String): Result<Unit> {
+        var docPath = "admin_notifications/$notificationId"
+        return try {
+            requireUserId()
+            val ref = db.collection("admin_notifications").document(notificationId)
+            docPath = ref.path
+            ref.update(mapOf("read" to true)).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllAdminNotificationsRead(notificationIds: List<String>): Result<Unit> {
+        val docPath = "admin_notifications"
+        return try {
+            requireUserId()
+            if (notificationIds.isNotEmpty()) {
+                val batch = db.batch()
+                notificationIds.distinct().take(100).forEach { id ->
+                    batch.update(db.collection("admin_notifications").document(id), mapOf("read" to true))
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun sendSupportMessage(text: String, sender: String = "CUSTOMER", targetUserId: String? = null): Result<Unit> {
         var docPath = "users/unknown/support_messages"
         return try {
@@ -656,6 +762,16 @@ class RafifRepository(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            if (sender == "SUPPORT" && !targetUserId.isNullOrBlank()) {
+                createNotification(
+                    userId = targetUserId,
+                    titleAr = "رد جديد من خدمة عملاء رَفِيف",
+                    titleEn = "New Reply from RAFIF Concierge",
+                    bodyAr = text.trim().take(200),
+                    bodyEn = text.trim().take(200),
+                    category = "ALERT"
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -710,6 +826,14 @@ class RafifRepository(
             )
             if (orderNumber.isNotBlank()) payload["orderNumber"] = orderNumber.take(40)
             ref.set(payload).await()
+            createAdminNotification(
+                type = "NEW_COMPLAINT",
+                titleAr = "بلاغ جديد: ${subject.trim().take(60)}",
+                titleEn = "New Support Report: ${subject.trim().take(60)}",
+                bodyAr = "${userName.take(40)} • ${details.trim().take(150)}",
+                bodyEn = "${userName.take(40)} • ${details.trim().take(150)}",
+                targetId = id
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

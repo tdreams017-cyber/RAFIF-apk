@@ -232,6 +232,8 @@ private fun RafifWorkspace(
     val appRole by viewModel.appRole.collectAsStateWithLifecycle()
     val isAdminUser by viewModel.isAdminUser.collectAsStateWithLifecycle()
     val adminRole by viewModel.effectiveAdminRole.collectAsStateWithLifecycle()
+    val effectiveAdminPermissions by viewModel.effectiveAdminPermissions.collectAsStateWithLifecycle()
+    val systemAlertsEnabled by viewModel.systemAlertsEnabled.collectAsStateWithLifecycle()
     val captainProfile by viewModel.captainProfile.collectAsStateWithLifecycle()
     val captainOnline by viewModel.captainOnline.collectAsStateWithLifecycle()
     val selectedCouponCode by viewModel.selectedCouponCode.collectAsStateWithLifecycle()
@@ -260,6 +262,7 @@ private fun RafifWorkspace(
     val admins by viewModel.admins.collectAsStateWithLifecycle()
     val inventoryLogs by viewModel.inventoryLogs.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+    val adminNotifications by viewModel.adminNotifications.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val cartItems = (cartState as? UiState.Success)?.data ?: emptyList()
@@ -282,6 +285,7 @@ private fun RafifWorkspace(
     var customerTab by remember { mutableStateOf(CustomerTab.HOME) }
     var subScreen by remember { mutableStateOf<CustomerSubScreen>(CustomerSubScreen.None) }
     var showCaptainSupport by remember { mutableStateOf(false) }
+    var showCaptainNotifications by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
@@ -296,16 +300,16 @@ private fun RafifWorkspace(
         }
     }
 
-    // Track real-time unread customer notifications and raise native system-tray alerts
+    // Track real-time unread notifications for Customer / Captain / Admin and raise native system-tray alerts
     var seededNotifBaseline by remember { mutableStateOf(false) }
     val notifiedNotifIds = remember { mutableSetOf<String>() }
-    LaunchedEffect(notifications, isArabic) {
+    LaunchedEffect(notifications, isArabic, systemAlertsEnabled) {
         if (!seededNotifBaseline) {
             notifications.forEach { notifiedNotifIds.add(it.id) }
             if (notificationsState is UiState.Success) {
                 seededNotifBaseline = true
             }
-        } else {
+        } else if (systemAlertsEnabled) {
             notifications
                 .filter { !it.read && notifiedNotifIds.add(it.id) }
                 .forEach { item ->
@@ -319,37 +323,65 @@ private fun RafifWorkspace(
         }
     }
 
-    // Track new pickup orders for active/online Captain
+    // Track new pickup & assigned orders for active/online Captain
     var seededCaptainBaseline by remember { mutableStateOf(false) }
     val notifiedPickupIds = remember { mutableSetOf<String>() }
-    LaunchedEffect(captainOrders, appRole, captainOnline, isArabic) {
-        val readyPickups = captainOrders.filter { it.parsedStatus == OrderStatus.READY_FOR_PICKUP && it.captainId.isBlank() }
+    LaunchedEffect(captainOrders, appRole, captainOnline, isArabic, systemAlertsEnabled) {
+        val alertableOrders = captainOrders.filter {
+            (it.parsedStatus == OrderStatus.READY_FOR_PICKUP && it.captainId.isBlank()) ||
+                (it.parsedStatus == OrderStatus.CAPTAIN_ASSIGNED && it.captainId == viewModel.currentUserId)
+        }
         if (!seededCaptainBaseline) {
-            readyPickups.forEach { notifiedPickupIds.add(it.id) }
+            alertableOrders.forEach { notifiedPickupIds.add(it.id) }
             if (captainOrders.isNotEmpty()) seededCaptainBaseline = true
-        } else if (appRole == AppRole.CAPTAIN && captainOnline) {
-            readyPickups
+        } else if (appRole == AppRole.CAPTAIN && captainOnline && systemAlertsEnabled) {
+            alertableOrders
                 .filter { notifiedPickupIds.add(it.id) }
                 .forEach { ord ->
+                    val isAssigned = ord.parsedStatus == OrderStatus.CAPTAIN_ASSIGNED
                     showRafifSystemNotification(
                         context = context,
-                        notificationId = ("pickup_${ord.id}").hashCode(),
-                        title = if (isArabic) "طلب جديد جاهز للتوصيل • ${ord.orderNumber}" else "New Pickup Ready • ${ord.orderNumber}",
+                        notificationId = ("pickup_${ord.id}_${ord.status}").hashCode(),
+                        title = if (isAssigned) {
+                            if (isArabic) "تم تكليفك بتوصيل طلب • ${ord.orderNumber}" else "Order Assigned to You • ${ord.orderNumber}"
+                        } else {
+                            if (isArabic) "طلب جديد جاهز للتوصيل • ${ord.orderNumber}" else "New Pickup Ready • ${ord.orderNumber}"
+                        },
                         body = ord.deliveryAddress
                     )
                 }
         }
     }
 
-    // Track new incoming orders for Admin
+    // Track real-time operational alerts and incoming orders for Admin
+    var seededAdminNotifBaseline by remember { mutableStateOf(false) }
+    val notifiedAdminAlertIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(adminNotifications, appRole, isAdminUser, isArabic, systemAlertsEnabled) {
+        if (!seededAdminNotifBaseline) {
+            adminNotifications.forEach { notifiedAdminAlertIds.add(it.id) }
+            if (adminNotifications.isNotEmpty()) seededAdminNotifBaseline = true
+        } else if (appRole == AppRole.ADMIN && isAdminUser && systemAlertsEnabled) {
+            adminNotifications
+                .filter { !it.read && notifiedAdminAlertIds.add(it.id) }
+                .forEach { alert ->
+                    showRafifSystemNotification(
+                        context = context,
+                        notificationId = ("adm_alert_${alert.id}").hashCode(),
+                        title = if (isArabic) alert.titleAr else alert.titleEn,
+                        body = if (isArabic) alert.bodyAr else alert.bodyEn
+                    )
+                }
+        }
+    }
+
     var seededAdminBaseline by remember { mutableStateOf(false) }
     val notifiedAdminOrderIds = remember { mutableSetOf<String>() }
-    LaunchedEffect(adminOrders, appRole, isAdminUser, isArabic) {
+    LaunchedEffect(adminOrders, appRole, isAdminUser, isArabic, systemAlertsEnabled) {
         val incoming = adminOrders.filter { it.parsedStatus == OrderStatus.RECEIVED }
         if (!seededAdminBaseline) {
             incoming.forEach { notifiedAdminOrderIds.add(it.id) }
             if (adminOrders.isNotEmpty()) seededAdminBaseline = true
-        } else if (appRole == AppRole.ADMIN && isAdminUser) {
+        } else if (appRole == AppRole.ADMIN && isAdminUser && systemAlertsEnabled) {
             incoming
                 .filter { notifiedAdminOrderIds.add(it.id) }
                 .forEach { ord ->
@@ -371,11 +403,13 @@ private fun RafifWorkspace(
 
     BackHandler(
         enabled = showCaptainSupport ||
+            showCaptainNotifications ||
             subScreen != CustomerSubScreen.None ||
             (showRoleSwitcher && appRole != AppRole.CUSTOMER) ||
             (appRole == AppRole.CUSTOMER && customerTab != CustomerTab.HOME)
     ) {
         when {
+            showCaptainNotifications -> showCaptainNotifications = false
             showCaptainSupport -> showCaptainSupport = false
             subScreen != CustomerSubScreen.None -> subScreen = CustomerSubScreen.None
             showRoleSwitcher && appRole != AppRole.CUSTOMER -> viewModel.selectAppRole(AppRole.CUSTOMER)
@@ -415,6 +449,9 @@ private fun RafifWorkspace(
                         isSuperAdmin = viewModel.isSuperAdminEmail,
                         currentAppRole = appRole,
                         currentAdminRole = adminRole,
+                        effectivePermissions = effectiveAdminPermissions,
+                        currentAdminName = profile?.displayName?.ifBlank { viewModel.userDisplayName } ?: viewModel.userDisplayName,
+                        currentAdminEmail = viewModel.userEmail,
                         products = products,
                         categories = categories,
                         banners = banners,
@@ -427,6 +464,8 @@ private fun RafifWorkspace(
                         admins = admins,
                         inventoryLogs = inventoryLogs,
                         auditLogs = auditLogs,
+                        adminNotifications = adminNotifications,
+                        personalNotifications = notifications,
                         systemSettings = systemSettings,
                         onSelectAppRole = { viewModel.selectAppRole(it) },
                         onSelectAdminRole = { viewModel.selectAdminRole(it) },
@@ -434,9 +473,17 @@ private fun RafifWorkspace(
                         onSaveProduct = { viewModel.saveProduct(it) },
                         onDeleteProduct = { viewModel.deleteProduct(it) },
                         onSaveCategory = { viewModel.saveCategory(it) },
+                        onDeleteCategory = { viewModel.deleteCategory(it) },
+                        onRestoreDefaultCategories = { viewModel.restoreDefaultCategories(it) },
                         onSaveCoupon = { viewModel.saveCoupon(it) },
                         onSaveBanner = { viewModel.saveBanner(it) },
                         onBroadcastNotification = { tAr, tEn, bAr, bEn -> viewModel.broadcastNotification(tAr, tEn, bAr, bEn) },
+                        onSendTargetedNotification = { aud, ids, cat, tAr, tEn, bAr, bEn ->
+                            viewModel.sendTargetedNotification(aud, ids, cat, tAr, tEn, bAr, bEn)
+                        },
+                        onMarkAdminNotifRead = { viewModel.markAdminNotificationRead(it) },
+                        onMarkAllAdminNotifsRead = { viewModel.markAllAdminNotificationsRead() },
+                        onMarkPersonalNotifRead = { viewModel.markNotificationRead(it) },
                         onUpdateOrder = { ord, st, capId, capName -> viewModel.updateOrderStatus(ord, st, capId, capName) },
                         onSaveCaptain = { viewModel.saveCaptain(it) },
                         onUpdateUserStatus = { uid, st -> viewModel.updateUserStatus(uid, st) },
@@ -444,20 +491,35 @@ private fun RafifWorkspace(
                         onModerateReview = { id, appv -> viewModel.moderateReview(id, appv) },
                         onDeleteReview = { viewModel.deleteReview(it) },
                         onSaveAdminMember = { uid, member -> viewModel.saveAdminMember(uid, member) },
+                        onHireUserAsAdmin = { user, title, role, perms, active ->
+                            viewModel.hireUserAsAdmin(user, title, role, perms, active)
+                        },
+                        onHireUserAsCaptain = { user, phone, vehicle, zone, active ->
+                            viewModel.hireUserAsCaptain(user, phone, vehicle, zone, active)
+                        },
+                        onRevokeAdminMember = { viewModel.revokeAdminMember(it) },
                         onSaveSystemSettings = { viewModel.saveSystemSettings(it) },
                         onSignOut = onSignOut
                     )
 
                     AppRole.CAPTAIN -> {
-                        if (showCaptainSupport) {
-                            SupportChatScreen(
+                        when {
+                            showCaptainNotifications -> NotificationsScreen(
+                                isArabic = isArabic,
+                                notifications = notifications,
+                                onBack = { showCaptainNotifications = false },
+                                onMarkRead = { viewModel.markNotificationRead(it) },
+                                onMarkAllRead = {
+                                    viewModel.markAllNotificationsRead(notifications.filter { !it.read }.map { it.id })
+                                }
+                            )
+                            showCaptainSupport -> SupportChatScreen(
                                 isArabic = isArabic,
                                 messages = supportMessages,
                                 onBack = { showCaptainSupport = false },
                                 onSend = { viewModel.sendSupportMessage(it) }
                             )
-                        } else {
-                            CaptainAppScreen(
+                            else -> CaptainAppScreen(
                                 isArabic = isArabic,
                                 reducedMotion = reducedMotion,
                                 showRoleSwitcher = showRoleSwitcher,
@@ -466,6 +528,7 @@ private fun RafifWorkspace(
                                 captainProfile = captainProfile,
                                 isOnline = captainOnline,
                                 orders = captainOrders,
+                                unreadNotifications = unreadNotifs,
                                 onSelectAppRole = { viewModel.selectAppRole(it) },
                                 onToggleOnline = { viewModel.toggleCaptainOnline() },
                                 onAcceptOrder = { viewModel.captainAcceptOrder(it) },
@@ -474,6 +537,7 @@ private fun RafifWorkspace(
                                 onCompleteDelivery = { ord, note -> viewModel.captainCompleteDelivery(ord, note) },
                                 onFailDelivery = { ord, reason -> viewModel.captainFailDelivery(ord, reason) },
                                 onOpenSupport = { showCaptainSupport = true },
+                                onOpenNotifications = { showCaptainNotifications = true },
                                 onSignOut = onSignOut
                             )
                         }
@@ -608,11 +672,13 @@ private fun RafifWorkspace(
                             CustomerSubScreen.Settings -> PrivacySettingsScreen(
                                 isArabic = isArabic,
                                 reducedMotion = reducedMotion,
+                                systemAlertsEnabled = systemAlertsEnabled,
                                 profile = profile,
                                 systemSettings = systemSettings,
                                 onBack = { subScreen = CustomerSubScreen.None },
                                 onToggleLang = { viewModel.toggleLanguage() },
                                 onToggleReducedMotion = { viewModel.setReducedMotion(it) },
+                                onToggleSystemAlerts = { viewModel.toggleSystemAlerts(it) },
                                 onUpdateProfile = { name, phone -> viewModel.updateProfile(name, phone) },
                                 onDeleteAccount = { viewModel.deleteAccount(onSignOut) }
                             )

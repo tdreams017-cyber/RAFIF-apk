@@ -46,30 +46,61 @@ service cloud.firestore {
       return isSuperAdminEmail() || isAdminDocActive();
     }
 
+    function adminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
     function adminRole() {
       return isSuperAdminEmail()
         ? 'SUPER_ADMIN'
-        : get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
+        : adminDoc().role;
     }
 
     function isSuperAdmin() {
       return isSuperAdminEmail() || (isAdminDocActive() && adminRole() == 'SUPER_ADMIN');
     }
 
+    function hasRoleOrPerm(legacyRoles, perm) {
+      return isSuperAdmin() || (
+        isAdminDocActive() && (
+          ('permissions' in adminDoc()) && (adminDoc().permissions is list)
+            ? (perm in adminDoc().permissions)
+            : (adminRole() in legacyRoles)
+        )
+      );
+    }
+
     function canManageProducts() {
-      return isAdmin() && adminRole() in ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER'];
+      return hasRoleOrPerm(['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER'], 'MANAGE_PRODUCTS');
     }
 
     function canManageOrders() {
-      return isAdmin() && adminRole() in ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER'];
+      return hasRoleOrPerm(['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER'], 'MANAGE_ORDERS');
     }
 
     function canManageSupport() {
-      return isAdmin() && adminRole() in ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_MANAGER'];
+      return hasRoleOrPerm(['SUPER_ADMIN', 'ADMIN', 'SUPPORT_MANAGER'], 'MANAGE_SUPPORT');
     }
 
     function canManageMarketing() {
-      return isAdmin() && adminRole() in ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER', 'FINANCE_MANAGER'];
+      return hasRoleOrPerm(['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER', 'FINANCE_MANAGER'], 'MANAGE_MARKETING');
+    }
+
+    function canManageFleet() {
+      return hasRoleOrPerm(['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER'], 'MANAGE_FLEET');
+    }
+
+    function canManageSettings() {
+      return hasRoleOrPerm(['SUPER_ADMIN', 'ADMIN'], 'MANAGE_SETTINGS');
+    }
+
+    function canManageHiring() {
+      return isSuperAdmin() || (
+        isAdminDocActive() &&
+        ('permissions' in adminDoc()) &&
+        (adminDoc().permissions is list) &&
+        ('MANAGE_HIRING' in adminDoc().permissions)
+      );
     }
 
     function isActiveCaptainUser() {
@@ -95,7 +126,8 @@ service cloud.firestore {
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
              data.loyaltyPoints is int && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 10000000 &&
              data.preferredLang in ['ar', 'en'] &&
-             data.accountStatus in ['ACTIVE', 'SUSPENDED'];
+             data.accountStatus in ['ACTIVE', 'SUSPENDED'] &&
+             (!('lastEntryApp' in data) || data.lastEntryApp in ['CUSTOMER', 'ADMIN', 'CAPTAIN', 'UNIFIED']);
     }
 
     function isValidAddress(data) {
@@ -233,6 +265,18 @@ service cloud.firestore {
              data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
              data.bodyAr is string && data.bodyAr.size() <= 300 &&
              data.bodyEn is string && data.bodyEn.size() <= 300 &&
+             (!('category' in data) || data.category in ['ORDER', 'PROMO', 'DELIVERY', 'STAFF', 'ALERT', 'SYSTEM']) &&
+             data.read is bool;
+    }
+
+    function isValidAdminNotification(data) {
+      return data.type in ['NEW_ORDER', 'NEW_COMPLAINT', 'CAPTAIN_SIGNUP', 'DELIVERY_FAILED', 'LOW_STOCK', 'SYSTEM'] &&
+             data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
+             data.bodyAr is string && data.bodyAr.size() <= 300 &&
+             data.bodyEn is string && data.bodyEn.size() <= 300 &&
+             data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+             (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
              data.read is bool;
     }
 
@@ -254,7 +298,9 @@ service cloud.firestore {
     function isValidAdminMember(data) {
       return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
-             data.role in ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER', 'ORDER_MANAGER', 'SUPPORT_MANAGER', 'FINANCE_MANAGER'] &&
+             data.role in ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER', 'ORDER_MANAGER', 'SUPPORT_MANAGER', 'FINANCE_MANAGER', 'CUSTOM'] &&
+             (!('permissions' in data) || isBoundedStringList(data.permissions, 15)) &&
+             (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 80)) &&
              data.active is bool;
     }
 
@@ -308,7 +354,7 @@ service cloud.firestore {
                        incoming().accountStatus == 'ACTIVE' &&
                        incoming().loyaltyPoints == 0 &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'loyaltyPoints', 'preferredLang', 'accountStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'loyaltyPoints', 'preferredLang', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'loyaltyPoints', 'preferredLang', 'accountStatus', 'lastEntryApp', 'createdAt', 'updatedAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt) &&
                        isValidUserProfile(incoming());
@@ -318,7 +364,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        isValidTimestamp(incoming().updatedAt) &&
                        (
-                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLang', 'updatedAt'])) ||
+                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLang', 'lastEntryApp', 'updatedAt'])) ||
                          (canManageSupport() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLang', 'loyaltyPoints', 'accountStatus', 'updatedAt']))
                        );
       allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
@@ -374,7 +420,7 @@ service cloud.firestore {
         allow get: if isValidId(notificationId) && (isOwner(userId) || isAdmin());
         allow create: if isValidId(notificationId) && (isOwner(userId) || isAdmin() || isActiveCaptainUser()) &&
                          incoming().keys().hasAll(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'read', 'createdAt']) &&
-                         incoming().keys().hasOnly(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'read', 'createdAt']) &&
+                         incoming().keys().hasOnly(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'category', 'read', 'createdAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidNotification(incoming());
         allow update: if isValidId(notificationId) && (isOwner(userId) || isAdmin()) &&
@@ -396,20 +442,20 @@ service cloud.firestore {
       }
     }
 
-    // 2. RBAC Admins (Strictly managed by Super Admin)
+    // 2. RBAC Admins & Hiring (Strictly managed by Super Admin or Staff with MANAGE_HIRING)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(adminId) && isSuperAdmin() &&
+      allow create: if isValidId(adminId) && canManageHiring() &&
                        incoming().keys().hasAll(['email', 'name', 'role', 'active', 'createdAt']) &&
-                       incoming().keys().hasOnly(['email', 'name', 'role', 'active', 'createdAt']) &&
+                       incoming().keys().hasOnly(['email', 'name', 'role', 'permissions', 'jobTitle', 'active', 'createdAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidAdminMember(incoming());
-      allow update: if isValidId(adminId) && isSuperAdmin() &&
+      allow update: if isValidId(adminId) && canManageHiring() &&
                        isValidAdminMember(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'active']);
-      allow delete: if isValidId(adminId) && isSuperAdmin();
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'permissions', 'jobTitle', 'active']);
+      allow delete: if isValidId(adminId) && canManageHiring();
     }
 
     // 3. Public-for-signed-in Non-PII Storefront Catalog
@@ -548,7 +594,7 @@ service cloud.firestore {
                        isValidTimestamp(incoming().updatedAt) &&
                        isValidCaptain(incoming()) &&
                        (
-                         isAdmin() ||
+                         canManageFleet() ||
                          (isOwner(captainId) && incoming().captainId == request.auth.uid && incoming().active == false && incoming().completedDeliveries == 0 && incoming().earningsIqd == 0)
                        );
       allow update: if isValidId(captainId) && isSignedIn() &&
@@ -558,9 +604,9 @@ service cloud.firestore {
                        isValidTimestamp(incoming().updatedAt) &&
                        (
                          (isOwner(captainId) && incoming().diff(existing()).affectedKeys().hasOnly(['online', 'vehicle', 'zone', 'updatedAt'])) ||
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'vehicle', 'zone', 'online', 'active', 'completedDeliveries', 'earningsIqd', 'rating', 'updatedAt']))
+                         (canManageFleet() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'vehicle', 'zone', 'online', 'active', 'completedDeliveries', 'earningsIqd', 'rating', 'updatedAt']))
                        );
-      allow delete: if isValidId(captainId) && isAdmin();
+      allow delete: if isValidId(captainId) && canManageFleet();
     }
 
     // 6. Product Reviews
@@ -628,11 +674,27 @@ service cloud.firestore {
     // 10. System Settings (Store configuration, delivery zones, fees & policies)
     match /systemSettings/{settingId} {
       allow get, list: if isValidId(settingId) && isSignedIn();
-      allow create, update: if isValidId(settingId) && isAdmin() &&
+      allow create, update: if isValidId(settingId) && canManageSettings() &&
                                incoming().keys().hasAll(['storeNameAr', 'storeNameEn', 'supportPhone', 'minOrderIqd', 'defaultDeliveryFeeIqd', 'freeDeliveryThresholdIqd', 'expressFeeIqd', 'deliveryZones', 'cancellationPolicyAr', 'cancellationPolicyEn', 'privacyPolicyAr', 'privacyPolicyEn', 'termsAr', 'termsEn', 'updatedAt']) &&
                                incoming().keys().hasOnly(['storeNameAr', 'storeNameEn', 'supportPhone', 'minOrderIqd', 'defaultDeliveryFeeIqd', 'freeDeliveryThresholdIqd', 'expressFeeIqd', 'deliveryZones', 'cancellationPolicyAr', 'cancellationPolicyEn', 'privacyPolicyAr', 'privacyPolicyEn', 'termsAr', 'termsEn', 'updatedAt']) &&
                                isValidTimestamp(incoming().updatedAt) &&
                                isValidSystemSettings(incoming());
+    }
+
+    // 11. Admin Notifications (Real-time management alerts)
+    match /admin_notifications/{notificationId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notificationId) && isSignedIn() &&
+                       incoming().actorId == request.auth.uid &&
+                       incoming().keys().hasAll(['type', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'actorId', 'read', 'createdAt']) &&
+                       incoming().keys().hasOnly(['type', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'actorId', 'targetId', 'read', 'createdAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidAdminNotification(incoming());
+      allow update: if isValidId(notificationId) && isAdmin() &&
+                       isValidAdminNotification(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isAdmin();
     }
   }
 }

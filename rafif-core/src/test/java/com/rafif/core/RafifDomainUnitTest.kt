@@ -1,5 +1,7 @@
 package com.rafif.core
 
+import com.rafif.core.data.AdminMember
+import com.rafif.core.data.AdminPermission
 import com.rafif.core.data.AdminRole
 import com.rafif.core.data.OrderStatus
 import com.rafif.core.data.SeedCatalog
@@ -42,6 +44,36 @@ class RafifDomainUnitTest {
 
         assertEquals(AdminRole.ADMIN, AdminRole.fromRaw("UNKNOWN_ROLE"))
         assertEquals(AdminRole.SUPER_ADMIN, AdminRole.fromRaw("SUPER_ADMIN"))
+    }
+
+    @Test
+    fun adminPermissionResolutionSupportsCustomAndInactiveMembers() {
+        val customMember = AdminMember(
+            id = "u_staff_1",
+            email = "noor@rafif.iq",
+            name = "Noor",
+            role = AdminRole.CUSTOM.name,
+            permissions = listOf(
+                AdminPermission.MANAGE_PRODUCTS.name,
+                AdminPermission.MANAGE_ORDERS.name
+            ),
+            active = true
+        )
+        assertEquals(
+            setOf(AdminPermission.MANAGE_PRODUCTS, AdminPermission.MANAGE_ORDERS),
+            AdminRole.resolvePermissions(customMember)
+        )
+
+        val pausedMember = customMember.copy(active = false)
+        assertTrue(AdminRole.resolvePermissions(pausedMember).isEmpty())
+
+        val legacyOrderManager = AdminMember(
+            id = "u_staff_2",
+            role = AdminRole.ORDER_MANAGER.name,
+            permissions = emptyList(),
+            active = true
+        )
+        assertEquals(AdminRole.ORDER_MANAGER.defaultPermissions, AdminRole.resolvePermissions(legacyOrderManager))
     }
 
     @Test

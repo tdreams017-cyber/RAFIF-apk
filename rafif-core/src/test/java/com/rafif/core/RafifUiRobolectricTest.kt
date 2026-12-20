@@ -2,6 +2,7 @@ package com.rafif.core
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,12 +12,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import com.rafif.core.data.AdminNotification
+import com.rafif.core.data.AdminPermission
 import com.rafif.core.data.AdminRole
 import com.rafif.core.data.AppRole
 import com.rafif.core.data.NotificationItem
 import com.rafif.core.data.Order
 import com.rafif.core.data.SeedCatalog
 import com.rafif.core.data.SystemSettings
+import com.rafif.core.data.UserProfile
 import com.rafif.core.ui.screens.AdminAppScreen
 import com.rafif.core.ui.screens.AdminMarketingTab
 import com.rafif.core.ui.screens.BrandKitScreen
@@ -24,6 +28,7 @@ import com.rafif.core.ui.screens.CaptainAppScreen
 import com.rafif.core.ui.screens.CustomerHomeScreen
 import com.rafif.core.ui.screens.NotificationsScreen
 import com.rafif.core.ui.theme.RafifTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -142,7 +147,7 @@ class RafifUiRobolectricTest {
         composeTestRule.onNodeWithTag("admin_tab_orders").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         assertTrue(
-            composeTestRule.onAllNodesWithText("Order Manager / Admin", substring = true)
+            composeTestRule.onAllNodesWithText("Orders & Dispatch", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         )
     }
@@ -304,5 +309,133 @@ class RafifUiRobolectricTest {
         composeTestRule.onAllNodes(hasScrollAction()).onFirst()
             .performScrollToNode(hasText("Boutique Craftsmanship"))
         composeTestRule.onNodeWithText("Boutique Craftsmanship").assertIsDisplayed()
+    }
+
+    @Test
+    fun adminCategoriesRestoreDialogTriggersFullResetAndHiringDirectoryGrantsCustomPermissions() {
+        var restoreMode: Boolean? = null
+        var hiredPermissions: Set<AdminPermission> = emptySet()
+        var hiredUserId = ""
+        val applicant = UserProfile(
+            id = "u_applicant_1",
+            userId = "u_applicant_1",
+            displayName = "Zahraa Hadi",
+            email = "zahraa@rafif.iq",
+            lastEntryApp = "ADMIN"
+        )
+        val alert = AdminNotification(
+            id = "an_1",
+            type = "NEW_ORDER",
+            titleEn = "New Order RF-2001",
+            bodyEn = "Customer ordered Silk Abaya",
+            read = false
+        )
+
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                AdminAppScreen(
+                    isArabic = false,
+                    reducedMotion = true,
+                    showRoleSwitcher = false,
+                    isAdminUser = true,
+                    isSuperAdmin = true,
+                    currentAppRole = AppRole.ADMIN,
+                    currentAdminRole = AdminRole.SUPER_ADMIN,
+                    products = products,
+                    categories = categories,
+                    banners = banners,
+                    orders = emptyList(),
+                    captains = captains,
+                    coupons = coupons,
+                    users = listOf(applicant),
+                    reviews = emptyList(),
+                    complaints = emptyList(),
+                    admins = emptyList(),
+                    inventoryLogs = emptyList(),
+                    auditLogs = emptyList(),
+                    adminNotifications = listOf(alert),
+                    systemSettings = SystemSettings.default(),
+                    onSelectAppRole = {},
+                    onSelectAdminRole = {},
+                    onSeedCatalog = {},
+                    onSaveProduct = {},
+                    onDeleteProduct = {},
+                    onSaveCategory = {},
+                    onRestoreDefaultCategories = { replace -> restoreMode = replace },
+                    onSaveCoupon = {},
+                    onSaveBanner = {},
+                    onBroadcastNotification = { _, _, _, _ -> },
+                    onUpdateOrder = { _, _, _, _ -> },
+                    onSaveCaptain = {},
+                    onUpdateUserStatus = { _, _ -> },
+                    onResolveComplaint = { _, _, _ -> },
+                    onModerateReview = { _, _ -> },
+                    onDeleteReview = {},
+                    onHireUserAsAdmin = { user, _, _, perms, _ ->
+                        hiredUserId = user.userId
+                        hiredPermissions = perms
+                    },
+                    onSaveSystemSettings = {},
+                    onSignOut = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Test Category Restore Defaults dialog
+        composeTestRule.onNodeWithTag("admin_tab_categories").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("restore_categories_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("restore_full_reset_button").performClick()
+        assertEquals(true, restoreMode)
+
+        // 2. Test Admin Notification bell jumps to integrated Alerts tab
+        composeTestRule.onNodeWithTag("admin_notifications_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("New Order RF-2001").assertIsDisplayed()
+
+        // 3. Test Hiring Directory tap -> granular permissions modal
+        composeTestRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_hiring"))
+        composeTestRule.onNodeWithTag("admin_tab_hiring").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hiring_user_card_u_applicant_1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("perm_checkbox_manage_products").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("confirm_hire_staff_button").performClick()
+        assertEquals("u_applicant_1", hiredUserId)
+        assertTrue(hiredPermissions.contains(AdminPermission.MANAGE_PRODUCTS))
+    }
+
+    @Test
+    fun captainNotificationBellOpensInbox() {
+        var opened = false
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                CaptainAppScreen(
+                    isArabic = false,
+                    reducedMotion = true,
+                    showRoleSwitcher = false,
+                    currentAppRole = AppRole.CAPTAIN,
+                    captainName = "Mustafa",
+                    captainProfile = captains.firstOrNull(),
+                    isOnline = true,
+                    orders = emptyList(),
+                    unreadNotifications = 2,
+                    onSelectAppRole = {},
+                    onToggleOnline = {},
+                    onAcceptOrder = {},
+                    onRejectOrder = {},
+                    onProgressDelivery = { _, _ -> },
+                    onCompleteDelivery = { _, _ -> },
+                    onFailDelivery = { _, _ -> },
+                    onOpenSupport = {},
+                    onOpenNotifications = { opened = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("captain_notifications_button").performClick()
+        assertTrue(opened)
     }
 }

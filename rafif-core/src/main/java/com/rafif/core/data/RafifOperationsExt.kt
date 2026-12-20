@@ -146,8 +146,19 @@ suspend fun RafifRepository.adminUpdateOrderStatus(
             titleAr = "تحديث طلب ${order.orderNumber}: ${newStatus.labelAr}",
             titleEn = "Order ${order.orderNumber}: ${newStatus.labelEn}",
             bodyAr = if (!captainName.isNullOrBlank()) "الكابتن المعين: $captainName" else "تم تحديث حالة طلبكِ بنجاح.",
-            bodyEn = if (!captainName.isNullOrBlank()) "Assigned Captain: $captainName" else "Your order status has been updated."
+            bodyEn = if (!captainName.isNullOrBlank()) "Assigned Captain: $captainName" else "Your order status has been updated.",
+            category = "ORDER"
         )
+        if (!captainId.isNullOrBlank()) {
+            createNotification(
+                userId = captainId,
+                titleAr = "مهمة توصيل جديدة • ${order.orderNumber}",
+                titleEn = "New Delivery Assignment • ${order.orderNumber}",
+                bodyAr = "${order.customerName} • ${order.deliveryAddress}",
+                bodyEn = "${order.customerName} • ${order.deliveryAddress}",
+                category = "DELIVERY"
+            )
+        }
         recordAuditLog(actorEmail, actorRole, "ORDER_${newStatus.name}", "orders", order.id, "Order ${order.orderNumber} -> ${newStatus.name}")
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -298,6 +309,73 @@ suspend fun RafifRepository.saveCategory(category: Category, actorEmail: String 
     }
 }
 
+suspend fun RafifRepository.deleteCategory(categoryId: String, actorEmail: String = "", actorRole: String = "PRODUCT_MANAGER"): Result<Unit> {
+    var docPath = "categories/$categoryId"
+    return try {
+        requireUserId()
+        val ref = db.collection("categories").document(categoryId)
+        docPath = ref.path
+        ref.delete().await()
+        recordAuditLog(actorEmail, actorRole, "DELETE_CATEGORY", "categories", categoryId, "Deleted category $categoryId")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+    }
+}
+
+suspend fun RafifRepository.restoreDefaultCategories(
+    replaceCustom: Boolean,
+    actorEmail: String = "",
+    actorRole: String = "PRODUCT_MANAGER"
+): Result<Unit> {
+    val docPath = "categories"
+    return try {
+        requireUserId()
+        val defaultIds = SeedCatalog.categories.map { it.first }.toSet()
+        val existingSnap = db.collection("categories").get().await()
+        val batch = db.batch()
+        if (replaceCustom) {
+            existingSnap.documents.forEach { doc ->
+                if (!defaultIds.contains(doc.id)) {
+                    batch.delete(doc.reference)
+                }
+            }
+        }
+        SeedCatalog.categories.forEach { (id, cat, _) ->
+            val catMap = mutableMapOf<String, Any>(
+                "nameAr" to cat.nameAr,
+                "nameEn" to cat.nameEn,
+                "iconKey" to cat.iconKey,
+                "imageKey" to cat.imageKey,
+                "sortOrder" to cat.sortOrder,
+                "visible" to cat.visible,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cat.parentId.isNotBlank()) catMap["parentId"] = cat.parentId
+            batch.set(db.collection("categories").document(id), catMap)
+        }
+        batch.commit().await()
+        recordAuditLog(
+            actorEmail,
+            actorRole,
+            if (replaceCustom) "RESET_DEFAULT_CATEGORIES" else "RESTORE_DEFAULT_CATEGORIES",
+            "categories",
+            "defaults_${SeedCatalog.categories.size}",
+            if (replaceCustom) "Replaced all categories with 20 defaults" else "Restored 20 default categories"
+        )
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+    }
+}
+
 suspend fun RafifRepository.saveCoupon(coupon: Coupon, actorEmail: String = "", actorRole: String = "ADMIN"): Result<Unit> {
     var docPath = "coupons"
     return try {
@@ -372,6 +450,7 @@ suspend fun RafifRepository.broadcastNotification(
     titleEn: String,
     bodyAr: String,
     bodyEn: String,
+    category: String = "PROMO",
     actorEmail: String = "",
     actorRole: String = "ADMIN"
 ): Result<Int> {
@@ -379,9 +458,9 @@ suspend fun RafifRepository.broadcastNotification(
         requireUserId()
         val distinct = userIds.distinct().take(100)
         distinct.forEach { targetUid ->
-            createNotification(targetUid, titleAr, titleEn, bodyAr, bodyEn)
+            createNotification(targetUid, titleAr, titleEn, bodyAr, bodyEn, category = category)
         }
-        recordAuditLog(actorEmail, actorRole, "BROADCAST_NOTIFICATION", "notifications", "batch_${distinct.size}", titleEn)
+        recordAuditLog(actorEmail, actorRole, "SEND_NOTIFICATION", "notifications", "batch_${distinct.size}", titleEn)
         Result.success(distinct.size)
     } catch (e: CancellationException) {
         throw e
@@ -430,6 +509,16 @@ suspend fun RafifRepository.saveCaptain(captain: Captain, actorEmail: String = "
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+        }
+        if (!docId.startsWith("cap_")) {
+            createNotification(
+                userId = docId,
+                titleAr = if (captain.active) "تم تفعيل حسابك ككابتن رَفِيف" else "تحديث حالة حساب الكابتن",
+                titleEn = if (captain.active) "RAFIF Captain Account Activated" else "Captain Account Status Updated",
+                bodyAr = if (captain.active) "يمكنك الآن استلام طلبات التوصيل في ${captain.zone}" else "تم إيقاف استقبال الطلبات مؤقتاً لحسابك.",
+                bodyEn = if (captain.active) "You can now accept deliveries in ${captain.zone}." else "Your captain dispatch access has been paused.",
+                category = "STAFF"
+            )
         }
         recordAuditLog(actorEmail, actorRole, "SAVE_CAPTAIN", "captains", docId, captain.name)
         Result.success(Unit)
@@ -521,7 +610,12 @@ suspend fun RafifRepository.deleteReview(reviewId: String, actorEmail: String = 
     }
 }
 
-suspend fun RafifRepository.saveAdminMember(uid: String, member: AdminMember, actorEmail: String = ""): Result<Unit> {
+suspend fun RafifRepository.saveAdminMember(
+    uid: String,
+    member: AdminMember,
+    actorEmail: String = "",
+    actorRole: String = "SUPER_ADMIN"
+): Result<Unit> {
     var docPath = "admins/$uid"
     return try {
         requireUserId()
@@ -529,11 +623,14 @@ suspend fun RafifRepository.saveAdminMember(uid: String, member: AdminMember, ac
         val ref = db.collection("admins").document(cleanUid)
         docPath = ref.path
         val exists = ref.get().await().exists()
+        val permsList = member.permissions.distinct().take(15)
         if (exists) {
             ref.update(
                 mapOf(
                     "name" to member.name.take(80),
                     "role" to member.role,
+                    "permissions" to permsList,
+                    "jobTitle" to member.jobTitle.take(80),
                     "active" to member.active
                 )
             ).await()
@@ -543,17 +640,57 @@ suspend fun RafifRepository.saveAdminMember(uid: String, member: AdminMember, ac
                     "email" to member.email.take(120),
                     "name" to member.name.take(80),
                     "role" to member.role,
+                    "permissions" to permsList,
+                    "jobTitle" to member.jobTitle.take(80),
                     "active" to member.active,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
         }
-        recordAuditLog(actorEmail, "SUPER_ADMIN", "SAVE_ADMIN_ROLE", "admins", cleanUid, "${member.email} -> ${member.role} (active=${member.active})")
+        createNotification(
+            userId = cleanUid,
+            titleAr = if (member.active) "تم تحديث صلاحياتك في إدارة رَفِيف" else "تحديث حالة حساب الإدارة",
+            titleEn = if (member.active) "RAFIF Management Access Updated" else "Management Access Paused",
+            bodyAr = if (member.active) "تم تعيينك (${member.jobTitle.ifBlank { AdminRole.fromRaw(member.role).labelAr }}) ومنحك الصلاحيات المختارة." else "تم إيقاف صلاحيات الإدارة لهذا الحساب.",
+            bodyEn = if (member.active) "Assigned role: ${member.jobTitle.ifBlank { AdminRole.fromRaw(member.role).labelEn }}." else "Management access has been paused.",
+            category = "STAFF"
+        )
+        recordAuditLog(actorEmail, actorRole, "HIRE_OR_UPDATE_STAFF", "admins", cleanUid, "${member.email} -> ${member.role} (${permsList.joinToString(",")}) active=${member.active}")
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+    }
+}
+
+suspend fun RafifRepository.revokeAdminMember(
+    uid: String,
+    actorEmail: String = "",
+    actorRole: String = "SUPER_ADMIN"
+): Result<Unit> {
+    var docPath = "admins/$uid"
+    return try {
+        requireUserId()
+        val cleanUid = uid.trim()
+        val ref = db.collection("admins").document(cleanUid)
+        docPath = ref.path
+        ref.delete().await()
+        createNotification(
+            userId = cleanUid,
+            titleAr = "تم إنهاء الصلاحيات الإدارية",
+            titleEn = "Management Access Removed",
+            bodyAr = "تم سحب الصلاحيات الإدارية من حسابك من قِبل الإدارة.",
+            bodyEn = "Your RAFIF management permissions have been revoked.",
+            category = "STAFF"
+        )
+        recordAuditLog(actorEmail, actorRole, "REVOKE_STAFF", "admins", cleanUid, "Revoked admin access for $cleanUid")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
         Result.failure(e)
     }
 }
@@ -600,10 +737,11 @@ suspend fun RafifRepository.ensureCaptainProfile(name: String, phone: String): R
         val ref = db.collection("captains").document(uid)
         docPath = ref.path
         if (!ref.get().await().exists()) {
+            val safeName = name.ifBlank { "RAFIF Captain" }.take(80)
             ref.set(
                 mapOf(
                     "captainId" to uid,
-                    "name" to name.ifBlank { "RAFIF Captain" }.take(80),
+                    "name" to safeName,
                     "phone" to phone.ifBlank { "07700000000" }.take(30),
                     "vehicle" to "RAFIF Express Fleet",
                     "zone" to "بغداد",
@@ -616,6 +754,14 @@ suspend fun RafifRepository.ensureCaptainProfile(name: String, phone: String): R
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            createAdminNotification(
+                type = "CAPTAIN_SIGNUP",
+                titleAr = "طلب انضمام كابتن جديد",
+                titleEn = "New Captain Registration",
+                bodyAr = "$safeName بانتظار التفعيل من الإدارة.",
+                bodyEn = "$safeName is awaiting management activation.",
+                targetId = uid
+            )
         }
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -713,7 +859,17 @@ suspend fun RafifRepository.captainUpdateDelivery(
                     "Current status: ${nextStatus.labelEn}"
                 )
             }
-            createNotification(order.customerId, titleAr, titleEn, bodyAr, bodyEn)
+            createNotification(order.customerId, titleAr, titleEn, bodyAr, bodyEn, category = "DELIVERY")
+        }
+        if (nextStatus == OrderStatus.FAILED_DELIVERY) {
+            createAdminNotification(
+                type = "DELIVERY_FAILED",
+                titleAr = "تعذّر توصيل الطلب ${order.orderNumber}",
+                titleEn = "Delivery Failed • ${order.orderNumber}",
+                bodyAr = failureReason.ifBlank { "الكابتن: $captainName" },
+                bodyEn = failureReason.ifBlank { "Captain: $captainName" },
+                targetId = order.orderNumber
+            )
         }
         Result.success(Unit)
     } catch (e: CancellationException) {

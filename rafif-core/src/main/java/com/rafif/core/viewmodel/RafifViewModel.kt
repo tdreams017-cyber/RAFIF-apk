@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rafif.core.data.Address
 import com.rafif.core.data.AdminMember
+import com.rafif.core.data.AdminNotification
+import com.rafif.core.data.AdminPermission
 import com.rafif.core.data.AdminRole
 import com.rafif.core.data.AppRole
 import com.rafif.core.data.AuditLog
@@ -30,6 +32,7 @@ import com.rafif.core.data.UserProfile
 import com.rafif.core.data.adminUpdateOrderStatus
 import com.rafif.core.data.broadcastNotification
 import com.rafif.core.data.captainUpdateDelivery
+import com.rafif.core.data.deleteCategory
 import com.rafif.core.data.deleteProduct
 import com.rafif.core.data.deleteReview
 import com.rafif.core.data.ensureCaptainProfile
@@ -44,6 +47,8 @@ import com.rafif.core.data.observeCaptains
 import com.rafif.core.data.observeComplaints
 import com.rafif.core.data.observeInventoryLogs
 import com.rafif.core.data.resolveComplaint
+import com.rafif.core.data.restoreDefaultCategories
+import com.rafif.core.data.revokeAdminMember
 import com.rafif.core.data.saveAdminMember
 import com.rafif.core.data.saveBanner
 import com.rafif.core.data.saveCaptain
@@ -72,6 +77,14 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+enum class NotificationAudience(val labelAr: String, val labelEn: String) {
+    ALL("الجميع", "All Users"),
+    CUSTOMERS("الزبائن فقط", "Customers Only"),
+    CAPTAINS("الكباتن فقط", "Captains Only"),
+    STAFF("فريق الإدارة", "Management Team"),
+    SELECTED("أشخاص محددون", "Selected Accounts")
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RafifViewModel(
@@ -102,6 +115,9 @@ class RafifViewModel(
 
     private val _reducedMotion = MutableStateFlow(false)
     val reducedMotion: StateFlow<Boolean> = _reducedMotion.asStateFlow()
+
+    private val _systemAlertsEnabled = MutableStateFlow(true)
+    val systemAlertsEnabled: StateFlow<Boolean> = _systemAlertsEnabled.asStateFlow()
 
     private val _localCaptainOnline = MutableStateFlow(true)
 
@@ -166,6 +182,19 @@ class RafifViewModel(
                 else -> AdminRole.ADMIN
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AdminRole.SUPER_ADMIN)
+
+    val effectiveAdminPermissions: StateFlow<Set<AdminPermission>> =
+        combine(adminMembership, _selectedPreviewAdminRole) { member, preview ->
+            when {
+                isSuperAdminEmail -> preview.defaultPermissions
+                member?.active == true -> AdminRole.resolvePermissions(member)
+                else -> emptySet()
+            }
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            if (isSuperAdminEmail) AdminRole.SUPER_ADMIN.defaultPermissions else emptySet()
+        )
 
     val userProfile: StateFlow<UiState<UserProfile?>> =
         repository.observeUserProfile(currentUserId).toSafeState(UiState.Loading)
@@ -265,6 +294,12 @@ class RafifViewModel(
         }.catch { emit(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val adminNotifications: StateFlow<List<AdminNotification>> =
+        isAdminUser.flatMapLatest { admin ->
+            if (admin) repository.observeAdminNotifications() else flowOf(emptyList())
+        }.catch { emit(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val captainProfile: StateFlow<Captain?> =
         repository.observeCaptainProfile(currentUserId)
             .catch { emit(null) }
@@ -291,12 +326,19 @@ class RafifViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
+        val entryAppTag = when (entryMode) {
+            RafifEntryMode.CUSTOMER_ONLY -> "CUSTOMER"
+            RafifEntryMode.ADMIN_ONLY -> "ADMIN"
+            RafifEntryMode.CAPTAIN_ONLY -> "CAPTAIN"
+            RafifEntryMode.UNIFIED_ECOSYSTEM -> "UNIFIED"
+        }
         viewModelScope.launch {
             repository.ensureUserProfile(
                 displayName = userDisplayName,
                 email = userEmail,
                 photoUrl = userPhotoUrl,
-                preferredLang = if (_isArabic.value) "ar" else "en"
+                preferredLang = if (_isArabic.value) "ar" else "en",
+                entryApp = entryAppTag
             )
             if (entryMode == RafifEntryMode.CAPTAIN_ONLY) {
                 repository.ensureCaptainProfile(
@@ -340,6 +382,10 @@ class RafifViewModel(
 
     fun setReducedMotion(enabled: Boolean) {
         _reducedMotion.value = enabled
+    }
+
+    fun toggleSystemAlerts(enabled: Boolean) {
+        _systemAlertsEnabled.value = enabled
     }
 
     fun toggleCaptainOnline() {
@@ -663,6 +709,22 @@ class RafifViewModel(
         }
     }
 
+    fun markAdminNotificationRead(id: String) {
+        viewModelScope.launch { repository.markAdminNotificationRead(id) }
+    }
+
+    fun markAllAdminNotificationsRead() {
+        val unreadIds = adminNotifications.value.filter { !it.read }.map { it.id }
+        val personalUnread = (notifications.value as? UiState.Success)?.data?.filter { !it.read }?.map { it.id }.orEmpty()
+        viewModelScope.launch {
+            if (unreadIds.isNotEmpty()) repository.markAllAdminNotificationsRead(unreadIds)
+            if (personalUnread.isNotEmpty()) repository.markAllNotificationsRead(personalUnread)
+            if (unreadIds.isNotEmpty() || personalUnread.isNotEmpty()) {
+                _toastEvents.tryEmit(if (_isArabic.value) "تم تحديد جميع تنبيهات الإدارة كمقروءة" else "All management alerts marked read")
+            }
+        }
+    }
+
     fun addReview(productId: String, rating: Int, comment: String) {
         if (comment.isBlank()) return
         val name = (userProfile.value as? UiState.Success)?.data?.displayName ?: userDisplayName.ifBlank { "RAFIF Member" }
@@ -709,6 +771,29 @@ class RafifViewModel(
         }
     }
 
+    fun deleteCategory(categoryId: String) {
+        viewModelScope.launch {
+            repository.deleteCategory(categoryId, userEmail, effectiveAdminRole.value.name)
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حذف القسم" else "Category deleted") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حذف القسم", "Could not delete category")) }
+        }
+    }
+
+    fun restoreDefaultCategories(replaceCustom: Boolean) {
+        viewModelScope.launch {
+            repository.restoreDefaultCategories(replaceCustom, userEmail, effectiveAdminRole.value.name)
+                .onSuccess {
+                    _toastEvents.tryEmit(
+                        if (_isArabic.value) "تمت استعادة الأقسام الافتراضية لـ رَفِيف بنجاح"
+                        else "Default RAFIF categories restored"
+                    )
+                }
+                .onFailure {
+                    _toastEvents.tryEmit(friendlyError(it, "تعذّر استعادة الأقسام الافتراضية", "Could not restore default categories"))
+                }
+        }
+    }
+
     fun saveCoupon(coupon: Coupon) {
         viewModelScope.launch {
             repository.saveCoupon(coupon, userEmail, effectiveAdminRole.value.name)
@@ -725,23 +810,51 @@ class RafifViewModel(
         }
     }
 
-    fun broadcastNotification(titleAr: String, titleEn: String, bodyAr: String, bodyEn: String) {
-        val targetIds = adminUsers.value.map { it.userId.ifBlank { it.id } }.ifEmpty { listOf(currentUserId) }
+    fun sendTargetedNotification(
+        audience: NotificationAudience,
+        selectedUserIds: List<String>,
+        category: String,
+        titleAr: String,
+        titleEn: String,
+        bodyAr: String,
+        bodyEn: String
+    ) {
+        val allUserIds = adminUsers.value.map { it.userId.ifBlank { it.id } }.filter { it.isNotBlank() }
+        val staffIds = admins.value.filter { it.active }.map { it.id }.filter { it.isNotBlank() }
+        val captainIds = captains.value.filter { it.active && !it.captainId.startsWith("cap_") }.map { it.captainId.ifBlank { it.id } }
+        val targetIds = when (audience) {
+            NotificationAudience.ALL -> (allUserIds + staffIds + captainIds + currentUserId).distinct()
+            NotificationAudience.CUSTOMERS -> {
+                val nonStaff = allUserIds.filterNot { it in staffIds || it in captainIds }
+                nonStaff.ifEmpty { allUserIds }.ifEmpty { listOf(currentUserId) }
+            }
+            NotificationAudience.CAPTAINS -> captainIds.ifEmpty { listOf(currentUserId) }
+            NotificationAudience.STAFF -> (staffIds + currentUserId).distinct()
+            NotificationAudience.SELECTED -> selectedUserIds.ifEmpty { listOf(currentUserId) }
+        }
         viewModelScope.launch {
             repository.broadcastNotification(
                 userIds = targetIds,
-                titleAr = titleAr,
-                titleEn = titleEn,
-                bodyAr = bodyAr,
-                bodyEn = bodyEn,
+                titleAr = titleAr.ifBlank { titleEn },
+                titleEn = titleEn.ifBlank { titleAr },
+                bodyAr = bodyAr.ifBlank { bodyEn },
+                bodyEn = bodyEn.ifBlank { bodyAr },
+                category = category,
                 actorEmail = userEmail,
                 actorRole = effectiveAdminRole.value.name
             ).onSuccess { count ->
-                _toastEvents.tryEmit(if (_isArabic.value) "تم إرسال الإشعار إلى $count زبونة" else "Notification sent to $count customers")
+                _toastEvents.tryEmit(
+                    if (_isArabic.value) "تم إرسال الإشعار بنجاح إلى $count حساب"
+                    else "Notification delivered to $count accounts"
+                )
             }.onFailure {
                 _toastEvents.tryEmit(friendlyError(it, "تعذّر إرسال الإشعار", "Could not send notification"))
             }
         }
+    }
+
+    fun broadcastNotification(titleAr: String, titleEn: String, bodyAr: String, bodyEn: String) {
+        sendTargetedNotification(NotificationAudience.ALL, emptyList(), "PROMO", titleAr, titleEn, bodyAr, bodyEn)
     }
 
     fun saveCaptain(captain: Captain) {
@@ -750,6 +863,28 @@ class RafifViewModel(
                 .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ بيانات الكابتن" else "Captain saved") }
                 .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ بيانات الكابتن", "Could not save captain")) }
         }
+    }
+
+    fun hireUserAsCaptain(
+        user: UserProfile,
+        phone: String,
+        vehicle: String,
+        zone: String,
+        active: Boolean
+    ) {
+        val uid = user.userId.ifBlank { user.id }
+        saveCaptain(
+            Captain(
+                id = uid,
+                captainId = uid,
+                name = user.displayName.ifBlank { user.email.substringBefore("@") },
+                phone = phone.ifBlank { user.phone.ifBlank { "07700000000" } },
+                vehicle = vehicle.ifBlank { "RAFIF Express" },
+                zone = zone.ifBlank { "بغداد" },
+                online = true,
+                active = active
+            )
+        )
     }
 
     fun updateUserStatus(userId: String, status: String) {
@@ -784,9 +919,45 @@ class RafifViewModel(
 
     fun saveAdminMember(uid: String, member: AdminMember) {
         viewModelScope.launch {
-            repository.saveAdminMember(uid, member, userEmail)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم تحديث صلاحيات المشرف" else "Team permissions saved") }
-                .onFailure { _toastEvents.tryEmit(friendlyError(it, "هذه الصلاحية متاحة للمدير العام فقط", "Only the General Manager can manage team roles")) }
+            repository.saveAdminMember(uid, member, userEmail, effectiveAdminRole.value.name)
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ التوظيف والصلاحيات" else "Staff permissions saved") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تتطلب هذه العملية صلاحية التوظيف", "Hiring permission required")) }
+        }
+    }
+
+    fun hireUserAsAdmin(
+        user: UserProfile,
+        jobTitle: String,
+        presetRole: AdminRole,
+        permissions: Set<AdminPermission>,
+        active: Boolean
+    ) {
+        val uid = user.userId.ifBlank { user.id }
+        val cleanName = user.displayName.ifBlank { user.email.substringBefore("@") }
+        val resolvedRole = if (presetRole != AdminRole.CUSTOM && permissions == presetRole.defaultPermissions) {
+            presetRole.name
+        } else {
+            AdminRole.CUSTOM.name
+        }
+        saveAdminMember(
+            uid = uid,
+            member = AdminMember(
+                id = uid,
+                email = user.email,
+                name = cleanName,
+                role = resolvedRole,
+                permissions = permissions.map { it.name },
+                jobTitle = jobTitle.trim(),
+                active = active
+            )
+        )
+    }
+
+    fun revokeAdminMember(uid: String) {
+        viewModelScope.launch {
+            repository.revokeAdminMember(uid, userEmail, effectiveAdminRole.value.name)
+                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم إنهاء الصلاحيات الإدارية" else "Staff access removed") }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تتطلب هذه العملية صلاحية التوظيف", "Hiring permission required")) }
         }
     }
 
