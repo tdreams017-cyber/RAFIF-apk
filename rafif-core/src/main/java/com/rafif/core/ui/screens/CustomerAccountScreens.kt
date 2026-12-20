@@ -1,7 +1,9 @@
 package com.rafif.core.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -66,9 +69,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.rafif.core.R
 import com.rafif.core.data.Address
 import com.rafif.core.data.AppRole
 import com.rafif.core.data.Coupon
@@ -82,6 +88,7 @@ import com.rafif.core.ui.components.AnimatedCounterText
 import com.rafif.core.ui.components.RafifBrandIdentityShowcase
 import com.rafif.core.ui.components.RafifEmblemBadge
 import com.rafif.core.ui.components.RafifEmptyState
+import com.rafif.core.ui.components.RafifLuxuryNotificationCard
 import com.rafif.core.ui.components.RafifPrimaryButton
 import com.rafif.core.ui.components.RafifRoleSwitcher
 import com.rafif.core.ui.components.RafifSecondaryButton
@@ -90,6 +97,7 @@ import com.rafif.core.ui.theme.DeepPlum
 import com.rafif.core.ui.theme.DeepRaspberry
 import com.rafif.core.ui.theme.ErrorCrimson
 import com.rafif.core.ui.theme.ErrorSoft
+import com.rafif.core.ui.theme.RoseGold
 import com.rafif.core.ui.theme.IvoryPink
 import com.rafif.core.ui.theme.MutedMauve
 import com.rafif.core.ui.theme.PureWhite
@@ -636,16 +644,6 @@ fun OffersScreen(
     }
 }
 
-private fun notificationCategoryMeta(category: String, isArabic: Boolean): Pair<ImageVector, String> =
-    when (category.uppercase()) {
-        "ORDER" -> Icons.Rounded.ReceiptLong to (if (isArabic) "طلب" else "Order")
-        "DELIVERY" -> Icons.Rounded.LocalShipping to (if (isArabic) "توصيل" else "Delivery")
-        "PROMO" -> Icons.Rounded.ConfirmationNumber to (if (isArabic) "عرض خاص" else "Offer")
-        "STAFF" -> Icons.Rounded.VerifiedUser to (if (isArabic) "إداري" else "Team")
-        "ALERT" -> Icons.Rounded.NotificationsActive to (if (isArabic) "تنبيه" else "Alert")
-        else -> Icons.Rounded.Notifications to (if (isArabic) "إشعار" else "Update")
-    }
-
 @Composable
 fun NotificationsScreen(
     isArabic: Boolean,
@@ -654,96 +652,109 @@ fun NotificationsScreen(
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit = {}
 ) {
-    val hasUnread = notifications.any { !it.read }
     Column(modifier = Modifier.fillMaxSize().background(IvoryPink)) {
-        SimpleSubHeader(if (isArabic) "الإشعارات" else "Notifications", onBack)
+        SimpleSubHeader(if (isArabic) "إشعارات رَفِيف" else "RAFIF Notifications", onBack)
         if (notifications.isEmpty()) {
             RafifEmptyState(
                 icon = Icons.Rounded.Notifications,
                 title = if (isArabic) "لا توجد إشعارات جديدة" else "All caught up",
-                message = if (isArabic) "سنخبركِ هنا فور تحديث حالة طلباتكِ أو إطلاق عروض حصرية" else "Order updates and exclusive offers will appear here"
+                message = if (isArabic) "سنخبركِ هنا فور تحديث حالة طلباتكِ أو إطلاق عروض رَفِيف الحصرية" else "Order updates and exclusive RAFIF offers will appear here"
             )
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (hasUnread) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(
-                                onClick = onMarkAllRead,
-                                modifier = Modifier.testTag("mark_all_read_button")
-                            ) {
-                                Text(
-                                    if (isArabic) "تحديد الكل كمقروء" else "Mark All Read",
-                                    color = DeepRaspberry,
-                                    style = MaterialTheme.typography.labelLarge
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = DeepPlum,
+                        border = BorderStroke(1.dp, RoseGold.copy(alpha = 0.55f)),
+                        shadowElevation = 6.dp
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(DeepPlum, DeepRaspberry)
+                                    )
                                 )
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = DeepPlum,
+                                    border = BorderStroke(1.5.dp, RoseGold),
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_rafif_icon),
+                                        contentDescription = "RAFIF",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (isArabic) "رَفِيف • ${notifications.size} إشعار نشط" else "RAFIF • ${notifications.size} Active",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = PureWhite
+                                    )
+                                    Text(
+                                        text = if (isArabic) "انقري على أي إشعار لقراءته وحذفه تلقائياً" else "Tap any alert to read & auto-clear",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SoftBlush
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = PureWhite,
+                                    modifier = Modifier
+                                        .clickable(onClick = onMarkAllRead)
+                                        .testTag("mark_all_read_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteSweep,
+                                            contentDescription = null,
+                                            tint = DeepRaspberry,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (isArabic) "حذف الكل" else "Clear All",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = DeepRaspberry
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 items(notifications, key = { it.id }) { n ->
-                    val (catIcon, catLabel) = notificationCategoryMeta(n.category, isArabic)
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (n.read) PureWhite else SoftBlush,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (n.read) SoftBorder else RosePink),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onMarkRead(n.id) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (n.read) SoftBlush else DeepRaspberry),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = catIcon,
-                                    contentDescription = null,
-                                    tint = if (n.read) DeepRaspberry else PureWhite,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        if (isArabic) n.titleAr else n.titleEn,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = DeepPlum,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = if (n.read) IvoryPink else PureWhite
-                                    ) {
-                                        Text(
-                                            catLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = DeepRaspberry,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(if (isArabic) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
-                            }
-                        }
-                    }
+                    RafifLuxuryNotificationCard(
+                        id = n.id,
+                        title = if (isArabic) n.titleAr else n.titleEn,
+                        body = if (isArabic) n.bodyAr else n.bodyEn,
+                        category = n.category,
+                        timestamp = n.createdAt,
+                        isArabic = isArabic,
+                        isCustomerAudience = true,
+                        onReadAndDelete = { onMarkRead(n.id) }
+                    )
                 }
             }
         }

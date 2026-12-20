@@ -524,8 +524,8 @@ fun CheckoutScreen(
                             )
                         }
                         Text(
-                            if (isArabic) "تم إرسال الطلب مباشرة إلى لوحة الإدارة وتجهيزه لتعيين أقرب كابتن."
-                            else "Sent directly to RAFIF Admin & ready for Captain assignment.",
+                            if (isArabic) "تم إرسال الطلب مباشرة إلى بوتيك رَفِيف وجارٍ تجهيزه لتعيين أقرب كابتن."
+                            else "Sent directly to RAFIF Boutique & ready for Captain assignment.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MutedMauve,
                             textAlign = TextAlign.Center

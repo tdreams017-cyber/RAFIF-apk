@@ -617,13 +617,17 @@ class RafifRepository(
             val id = "ntf_${UUID.randomUUID().toString().take(8)}"
             val ref = db.collection("users").document(userId).collection("notifications").document(id)
             docPath = ref.path
-            val safeCategory = if (category in listOf("ORDER", "PROMO", "DELIVERY", "STAFF", "ALERT", "SYSTEM")) category else "SYSTEM"
+        val safeCategory = if (category in listOf("ORDER", "PROMO", "DELIVERY", "STAFF", "ALERT", "SYSTEM")) category else "SYSTEM"
+            val cleanTitleAr = if (safeCategory == "STAFF") titleAr else titleAr.replace("RAFIF ADMIN", "RAFIF", ignoreCase = true).replace("تطبيق الإدارة", "رَفِيف")
+            val cleanTitleEn = if (safeCategory == "STAFF") titleEn else titleEn.replace("RAFIF ADMIN", "RAFIF", ignoreCase = true)
+            val cleanBodyAr = if (safeCategory == "STAFF") bodyAr else bodyAr.replace("RAFIF ADMIN", "RAFIF", ignoreCase = true).replace("تطبيق الإدارة", "رَفِيف")
+            val cleanBodyEn = if (safeCategory == "STAFF") bodyEn else bodyEn.replace("RAFIF ADMIN", "RAFIF", ignoreCase = true)
             ref.set(
                 mapOf(
-                    "titleAr" to titleAr.take(120),
-                    "titleEn" to titleEn.take(120),
-                    "bodyAr" to bodyAr.take(300),
-                    "bodyEn" to bodyEn.take(300),
+                    "titleAr" to cleanTitleAr.take(120),
+                    "titleEn" to cleanTitleEn.take(120),
+                    "bodyAr" to cleanBodyAr.take(300),
+                    "bodyEn" to cleanBodyEn.take(300),
                     "category" to safeCategory,
                     "read" to false,
                     "createdAt" to FieldValue.serverTimestamp()
@@ -680,12 +684,12 @@ class RafifRepository(
             val uid = requireUserId()
             val ref = db.collection("users").document(uid).collection("notifications").document(notificationId)
             docPath = ref.path
-            ref.update(mapOf("read" to true)).await()
+            ref.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -699,7 +703,7 @@ class RafifRepository(
                 val batch = db.batch()
                 notificationIds.distinct().take(100).forEach { id ->
                     val ref = db.collection("users").document(uid).collection("notifications").document(id)
-                    batch.update(ref, mapOf("read" to true))
+                    batch.delete(ref)
                 }
                 batch.commit().await()
             }
@@ -707,7 +711,7 @@ class RafifRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -718,12 +722,12 @@ class RafifRepository(
             requireUserId()
             val ref = db.collection("admin_notifications").document(notificationId)
             docPath = ref.path
-            ref.update(mapOf("read" to true)).await()
+            ref.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -735,7 +739,7 @@ class RafifRepository(
             if (notificationIds.isNotEmpty()) {
                 val batch = db.batch()
                 notificationIds.distinct().take(100).forEach { id ->
-                    batch.update(db.collection("admin_notifications").document(id), mapOf("read" to true))
+                    batch.delete(db.collection("admin_notifications").document(id))
                 }
                 batch.commit().await()
             }
@@ -743,7 +747,7 @@ class RafifRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

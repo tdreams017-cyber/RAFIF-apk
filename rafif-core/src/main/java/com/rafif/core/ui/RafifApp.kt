@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,9 +76,15 @@ import com.rafif.core.data.Product
 import com.rafif.core.data.RafifEntryMode
 import com.rafif.core.data.RafifRepository
 import com.rafif.core.data.UiState
+import com.rafif.core.ui.components.ForegroundAlertBannerData
+import com.rafif.core.ui.components.RafifForegroundAlertBanner
+import com.rafif.core.ui.components.cancelAllRafifSystemNotifications
+import com.rafif.core.ui.components.cancelRafifSystemNotification
 import com.rafif.core.ui.components.ensureRafifNotificationChannel
 import com.rafif.core.ui.components.hasNotificationPermission
+import com.rafif.core.ui.components.rafifSystemNotificationIntId
 import com.rafif.core.ui.components.showRafifSystemNotification
+import kotlinx.coroutines.delay
 import com.rafif.core.ui.screens.AddressBookScreen
 import com.rafif.core.ui.screens.AdminAppScreen
 import com.rafif.core.ui.screens.AllProductsSearchScreen
@@ -277,7 +284,7 @@ private fun RafifWorkspace(
         comparedIds.mapNotNull { id -> products.firstOrNull { it.id == id } }
     }
     val cartBadgeCount = cartItems.sumOf { it.quantity }.toInt()
-    val unreadNotifs = notifications.count { !it.read }
+    val unreadNotifs = notifications.size
     val recentlyViewed = remember(recentlyViewedIds, products) {
         recentlyViewedIds.mapNotNull { id -> products.firstOrNull { it.id == id } }
     }
@@ -286,6 +293,7 @@ private fun RafifWorkspace(
     var subScreen by remember { mutableStateOf<CustomerSubScreen>(CustomerSubScreen.None) }
     var showCaptainSupport by remember { mutableStateOf(false) }
     var showCaptainNotifications by remember { mutableStateOf(false) }
+    var activeForegroundBanner by remember { mutableStateOf<ForegroundAlertBannerData?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
@@ -300,10 +308,17 @@ private fun RafifWorkspace(
         }
     }
 
-    // Track real-time unread notifications for Customer / Captain / Admin and raise native system-tray alerts
+    LaunchedEffect(activeForegroundBanner) {
+        if (activeForegroundBanner != null) {
+            delay(5500L)
+            activeForegroundBanner = null
+        }
+    }
+
+    // Track real-time notifications for Customer / Captain / Admin and raise branded tray + foreground alerts
     var seededNotifBaseline by remember { mutableStateOf(false) }
     val notifiedNotifIds = remember { mutableSetOf<String>() }
-    LaunchedEffect(notifications, isArabic, systemAlertsEnabled) {
+    LaunchedEffect(notifications, appRole, isArabic, systemAlertsEnabled) {
         if (!seededNotifBaseline) {
             notifications.forEach { notifiedNotifIds.add(it.id) }
             if (notificationsState is UiState.Success) {
@@ -313,11 +328,24 @@ private fun RafifWorkspace(
             notifications
                 .filter { !it.read && notifiedNotifIds.add(it.id) }
                 .forEach { item ->
+                    val notifTitle = if (isArabic) item.titleAr else item.titleEn
+                    val notifBody = if (isArabic) item.bodyAr else item.bodyEn
+                    val isCustomerView = appRole != AppRole.ADMIN
                     showRafifSystemNotification(
                         context = context,
-                        notificationId = item.id.hashCode(),
-                        title = if (isArabic) item.titleAr else item.titleEn,
-                        body = if (isArabic) item.bodyAr else item.bodyEn
+                        notificationId = rafifSystemNotificationIntId(item.id),
+                        title = notifTitle,
+                        body = notifBody,
+                        category = item.category,
+                        isArabic = isArabic,
+                        isCustomerAudience = isCustomerView
+                    )
+                    activeForegroundBanner = ForegroundAlertBannerData(
+                        id = item.id,
+                        title = notifTitle,
+                        body = notifBody,
+                        category = item.category,
+                        isAdminAlert = false
                     )
                 }
         }
@@ -341,13 +369,16 @@ private fun RafifWorkspace(
                     val isAssigned = ord.parsedStatus == OrderStatus.CAPTAIN_ASSIGNED
                     showRafifSystemNotification(
                         context = context,
-                        notificationId = ("pickup_${ord.id}_${ord.status}").hashCode(),
+                        notificationId = rafifSystemNotificationIntId("pickup_${ord.id}_${ord.status}"),
                         title = if (isAssigned) {
                             if (isArabic) "تم تكليفك بتوصيل طلب • ${ord.orderNumber}" else "Order Assigned to You • ${ord.orderNumber}"
                         } else {
                             if (isArabic) "طلب جديد جاهز للتوصيل • ${ord.orderNumber}" else "New Pickup Ready • ${ord.orderNumber}"
                         },
-                        body = ord.deliveryAddress
+                        body = ord.deliveryAddress,
+                        category = "DELIVERY",
+                        isArabic = isArabic,
+                        isCustomerAudience = false
                     )
                 }
         }
@@ -364,11 +395,23 @@ private fun RafifWorkspace(
             adminNotifications
                 .filter { !it.read && notifiedAdminAlertIds.add(it.id) }
                 .forEach { alert ->
+                    val alertTitle = if (isArabic) alert.titleAr else alert.titleEn
+                    val alertBody = if (isArabic) alert.bodyAr else alert.bodyEn
                     showRafifSystemNotification(
                         context = context,
-                        notificationId = ("adm_alert_${alert.id}").hashCode(),
-                        title = if (isArabic) alert.titleAr else alert.titleEn,
-                        body = if (isArabic) alert.bodyAr else alert.bodyEn
+                        notificationId = rafifSystemNotificationIntId("adm_alert_${alert.id}"),
+                        title = alertTitle,
+                        body = alertBody,
+                        category = alert.type,
+                        isArabic = isArabic,
+                        isCustomerAudience = false
+                    )
+                    activeForegroundBanner = ForegroundAlertBannerData(
+                        id = alert.id,
+                        title = alertTitle,
+                        body = alertBody,
+                        category = alert.type,
+                        isAdminAlert = true
                     )
                 }
         }
@@ -387,9 +430,12 @@ private fun RafifWorkspace(
                 .forEach { ord ->
                     showRafifSystemNotification(
                         context = context,
-                        notificationId = ("admin_ord_${ord.id}").hashCode(),
+                        notificationId = rafifSystemNotificationIntId("admin_ord_${ord.id}"),
                         title = if (isArabic) "طلب جديد في رَفِيف • ${ord.orderNumber}" else "New RAFIF Order • ${ord.orderNumber}",
-                        body = "${ord.customerName} • ${ord.deliveryAddress}"
+                        body = "${ord.customerName} • ${ord.deliveryAddress}",
+                        category = "ORDER",
+                        isArabic = isArabic,
+                        isCustomerAudience = false
                     )
                 }
         }
@@ -481,9 +527,18 @@ private fun RafifWorkspace(
                         onSendTargetedNotification = { aud, ids, cat, tAr, tEn, bAr, bEn ->
                             viewModel.sendTargetedNotification(aud, ids, cat, tAr, tEn, bAr, bEn)
                         },
-                        onMarkAdminNotifRead = { viewModel.markAdminNotificationRead(it) },
-                        onMarkAllAdminNotifsRead = { viewModel.markAllAdminNotificationsRead() },
-                        onMarkPersonalNotifRead = { viewModel.markNotificationRead(it) },
+                        onMarkAdminNotifRead = { id ->
+                            cancelRafifSystemNotification(context, "adm_alert_$id")
+                            viewModel.markAdminNotificationRead(id)
+                        },
+                        onMarkAllAdminNotifsRead = {
+                            cancelAllRafifSystemNotifications(context)
+                            viewModel.markAllAdminNotificationsRead()
+                        },
+                        onMarkPersonalNotifRead = { id ->
+                            cancelRafifSystemNotification(context, id)
+                            viewModel.markNotificationRead(id)
+                        },
                         onUpdateOrder = { ord, st, capId, capName -> viewModel.updateOrderStatus(ord, st, capId, capName) },
                         onSaveCaptain = { viewModel.saveCaptain(it) },
                         onUpdateUserStatus = { uid, st -> viewModel.updateUserStatus(uid, st) },
@@ -508,9 +563,13 @@ private fun RafifWorkspace(
                                 isArabic = isArabic,
                                 notifications = notifications,
                                 onBack = { showCaptainNotifications = false },
-                                onMarkRead = { viewModel.markNotificationRead(it) },
+                                onMarkRead = { id ->
+                                    cancelRafifSystemNotification(context, id)
+                                    viewModel.markNotificationRead(id)
+                                },
                                 onMarkAllRead = {
-                                    viewModel.markAllNotificationsRead(notifications.filter { !it.read }.map { it.id })
+                                    cancelAllRafifSystemNotifications(context)
+                                    viewModel.markAllNotificationsRead(notifications.map { it.id })
                                 }
                             )
                             showCaptainSupport -> SupportChatScreen(
@@ -651,9 +710,13 @@ private fun RafifWorkspace(
                                 isArabic = isArabic,
                                 notifications = notifications,
                                 onBack = { subScreen = CustomerSubScreen.None },
-                                onMarkRead = { viewModel.markNotificationRead(it) },
+                                onMarkRead = { id ->
+                                    cancelRafifSystemNotification(context, id)
+                                    viewModel.markNotificationRead(id)
+                                },
                                 onMarkAllRead = {
-                                    viewModel.markAllNotificationsRead(notifications.filter { !it.read }.map { it.id })
+                                    cancelAllRafifSystemNotifications(context)
+                                    viewModel.markAllNotificationsRead(notifications.map { it.id })
                                 }
                             )
 
@@ -774,6 +837,25 @@ private fun RafifWorkspace(
                         }
                     }
                 }
+
+                RafifForegroundAlertBanner(
+                    banner = activeForegroundBanner,
+                    isArabic = isArabic,
+                    onTapReadAndOpen = { banner ->
+                        if (banner.isAdminAlert) {
+                            cancelRafifSystemNotification(context, "adm_alert_${banner.id}")
+                            viewModel.markAdminNotificationRead(banner.id)
+                        } else {
+                            cancelRafifSystemNotification(context, banner.id)
+                            viewModel.markNotificationRead(banner.id)
+                        }
+                        activeForegroundBanner = null
+                    },
+                    onDismiss = { activeForegroundBanner = null },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(10f)
+                )
             }
         }
     }

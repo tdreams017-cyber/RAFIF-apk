@@ -21,6 +21,7 @@ import com.rafif.core.data.Order
 import com.rafif.core.data.SeedCatalog
 import com.rafif.core.data.SystemSettings
 import com.rafif.core.data.UserProfile
+import com.rafif.core.ui.components.sanitizeBrandTextForCustomer
 import com.rafif.core.ui.screens.AdminAppScreen
 import com.rafif.core.ui.screens.AdminMarketingTab
 import com.rafif.core.ui.screens.BrandKitScreen
@@ -194,10 +195,17 @@ class RafifUiRobolectricTest {
     }
 
     @Test
-    fun notificationsScreenShowsUnreadBadgeAndMarkAllRead() {
+    fun notificationsScreenShowsBrandedCardsAutoDeletesOnReadAndOmitsAdminBranding() {
+        var readId = ""
         var markAllCalled = false
         val items = listOf(
-            NotificationItem(id = "n1", titleEn = "Order Shipped", bodyEn = "Your RAFIF box is on the way", read = false),
+            NotificationItem(
+                id = "n1",
+                titleEn = "RAFIF ADMIN Offer",
+                bodyEn = "Your RAFIF ADMIN parcel is ready",
+                category = "PROMO",
+                read = false
+            ),
             NotificationItem(id = "n2", titleEn = "Welcome", bodyEn = "Welcome to RAFIF", read = true)
         )
         composeTestRule.setContent {
@@ -206,14 +214,19 @@ class RafifUiRobolectricTest {
                     isArabic = false,
                     notifications = items,
                     onBack = {},
-                    onMarkRead = {},
+                    onMarkRead = { readId = it },
                     onMarkAllRead = { markAllCalled = true }
                 )
             }
         }
         composeTestRule.waitForIdle()
+        assertTrue(composeTestRule.onAllNodesWithText("RAFIF ADMIN", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("RAFIF Offer", substring = true).fetchSemanticsNodes().isNotEmpty())
+        composeTestRule.onNodeWithTag("notif_item_n1").performClick()
+        assertEquals("n1", readId)
         composeTestRule.onNodeWithTag("mark_all_read_button").assertIsDisplayed().performClick()
         assertTrue(markAllCalled)
+        assertEquals("New from RAFIF", sanitizeBrandTextForCustomer("New from RAFIF ADMIN"))
     }
 
     @Test

@@ -704,7 +704,7 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.markAllNotificationsRead(ids)
                 .onSuccess {
-                    _toastEvents.tryEmit(if (_isArabic.value) "تمت قراءة جميع الإشعارات" else "All notifications marked read")
+                    _toastEvents.tryEmit(if (_isArabic.value) "تمت قراءة وحذف جميع الإشعارات" else "All notifications read & cleared")
                 }
         }
     }
@@ -714,13 +714,13 @@ class RafifViewModel(
     }
 
     fun markAllAdminNotificationsRead() {
-        val unreadIds = adminNotifications.value.filter { !it.read }.map { it.id }
-        val personalUnread = (notifications.value as? UiState.Success)?.data?.filter { !it.read }?.map { it.id }.orEmpty()
+        val allAdminIds = adminNotifications.value.map { it.id }
+        val allPersonalIds = (notifications.value as? UiState.Success)?.data?.map { it.id }.orEmpty()
         viewModelScope.launch {
-            if (unreadIds.isNotEmpty()) repository.markAllAdminNotificationsRead(unreadIds)
-            if (personalUnread.isNotEmpty()) repository.markAllNotificationsRead(personalUnread)
-            if (unreadIds.isNotEmpty() || personalUnread.isNotEmpty()) {
-                _toastEvents.tryEmit(if (_isArabic.value) "تم تحديد جميع تنبيهات الإدارة كمقروءة" else "All management alerts marked read")
+            if (allAdminIds.isNotEmpty()) repository.markAllAdminNotificationsRead(allAdminIds)
+            if (allPersonalIds.isNotEmpty()) repository.markAllNotificationsRead(allPersonalIds)
+            if (allAdminIds.isNotEmpty() || allPersonalIds.isNotEmpty()) {
+                _toastEvents.tryEmit(if (_isArabic.value) "تمت قراءة وحذف جميع التنبيهات" else "All alerts read & cleared")
             }
         }
     }

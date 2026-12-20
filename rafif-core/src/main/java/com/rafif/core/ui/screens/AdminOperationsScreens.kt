@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -80,6 +81,7 @@ import com.rafif.core.data.UserProfile
 import com.rafif.core.viewmodel.NotificationAudience
 import com.rafif.core.ui.components.RafifImage
 import com.rafif.core.ui.components.RafifImagePickerSection
+import com.rafif.core.ui.components.RafifLuxuryNotificationCard
 import com.rafif.core.ui.components.RafifPrimaryButton
 import com.rafif.core.ui.components.RafifSecondaryButton
 import com.rafif.core.ui.components.formatIqd
@@ -457,15 +459,6 @@ fun AdminSupportTab(
     }
 }
 
-private fun adminNotifTypeMeta(type: String, isArabic: Boolean): Pair<ImageVector, String> =
-    when (type.uppercase()) {
-        "NEW_ORDER" -> Icons.Rounded.ReceiptLong to (if (isArabic) "طلب جديد" else "New Order")
-        "CAPTAIN_SIGNUP" -> Icons.Rounded.LocalShipping to (if (isArabic) "كابتن جديد" else "New Captain")
-        "DELIVERY_FAILED" -> Icons.Rounded.ReportProblem to (if (isArabic) "تعذّر توصيل" else "Delivery Issue")
-        "NEW_COMPLAINT" -> Icons.Rounded.SupportAgent to (if (isArabic) "شكوى زبونة" else "Complaint")
-        else -> Icons.Rounded.NotificationsActive to (if (isArabic) "تنبيه إداري" else "Alert")
-    }
-
 @Composable
 fun AdminNotificationsTab(
     isArabic: Boolean,
@@ -489,9 +482,7 @@ fun AdminNotificationsTab(
     var inboxTab by remember { mutableStateOf("OPERATIONS") }
     var showComposerDialog by remember { mutableStateOf(false) }
 
-    val unreadOps = adminNotifications.count { !it.read }
-    val unreadPersonal = personalNotifications.count { !it.read }
-    val hasAnyUnread = unreadOps > 0 || unreadPersonal > 0
+    val hasAnyNotifications = adminNotifications.isNotEmpty() || personalNotifications.isNotEmpty()
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -516,19 +507,19 @@ fun AdminNotificationsTab(
                                 color = DeepPlum
                             )
                             Text(
-                                if (isArabic) "تنبيهات الطلبات والكباتن والشكاوى مع إرسال إشعارات مستهدفة"
-                                else "Live operational alerts and targeted push messaging",
+                                if (isArabic) "تُحذف التنبيهات تلقائياً فور قراءتها • إشعارات الزبائن تظهر باسم RAFIF فقط"
+                                else "Alerts auto-clear once read • Customer alerts always show as RAFIF",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedMauve
                             )
                         }
-                        if (hasAnyUnread) {
+                        if (hasAnyNotifications) {
                             TextButton(
                                 onClick = onMarkAllAdminNotifsRead,
                                 modifier = Modifier.testTag("admin_mark_all_read_button")
                             ) {
-                                Icon(Icons.Rounded.DoneAll, contentDescription = null, tint = DeepRaspberry, modifier = Modifier.size(18.dp))
-                                Text(if (isArabic) " قراءة الكل" else " Read All", color = DeepRaspberry)
+                                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = DeepRaspberry, modifier = Modifier.size(18.dp))
+                                Text(if (isArabic) " حذف الكل" else " Clear All", color = DeepRaspberry)
                             }
                         }
                     }
@@ -591,54 +582,17 @@ fun AdminNotificationsTab(
                 }
             } else {
                 items(adminNotifications, key = { "adm_${it.id}" }) { n ->
-                    val (icon, typeLabel) = adminNotifTypeMeta(n.type, isArabic)
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (n.read) PureWhite else SoftBlush,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (n.read) SoftBorder else DeepRaspberry.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { if (!n.read) onMarkAdminNotifRead(n.id) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (n.read) SoftBlush else DeepRaspberry),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(icon, contentDescription = null, tint = if (n.read) DeepRaspberry else PureWhite, modifier = Modifier.size(20.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        if (isArabic) n.titleAr else n.titleEn,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = DeepPlum,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Surface(shape = RoundedCornerShape(50), color = PureWhite) {
-                                        Text(
-                                            typeLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = DeepRaspberry,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(if (isArabic) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
-                            }
-                        }
-                    }
+                    RafifLuxuryNotificationCard(
+                        id = n.id,
+                        title = if (isArabic) n.titleAr else n.titleEn,
+                        body = if (isArabic) n.bodyAr else n.bodyEn,
+                        category = n.type,
+                        timestamp = n.createdAt,
+                        isArabic = isArabic,
+                        isCustomerAudience = false,
+                        onReadAndDelete = { onMarkAdminNotifRead(n.id) },
+                        testTagPrefix = "admin_notif_item"
+                    )
                 }
             }
         } else {
@@ -655,19 +609,17 @@ fun AdminNotificationsTab(
                 }
             } else {
                 items(personalNotifications, key = { "pers_${it.id}" }) { n ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (n.read) PureWhite else SoftBlush,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { if (!n.read) onMarkPersonalNotifRead(n.id) }
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (isArabic) n.titleAr else n.titleEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum)
-                            Text(if (isArabic) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = MutedMauve)
-                        }
-                    }
+                    RafifLuxuryNotificationCard(
+                        id = n.id,
+                        title = if (isArabic) n.titleAr else n.titleEn,
+                        body = if (isArabic) n.bodyAr else n.bodyEn,
+                        category = n.category,
+                        timestamp = n.createdAt,
+                        isArabic = isArabic,
+                        isCustomerAudience = false,
+                        onReadAndDelete = { onMarkPersonalNotifRead(n.id) },
+                        testTagPrefix = "admin_personal_notif_item"
+                    )
                 }
             }
         }

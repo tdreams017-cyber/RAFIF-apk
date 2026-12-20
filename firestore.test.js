@@ -653,12 +653,10 @@ test("Granular hiring permissions, category delete/restore, lastEntryApp, and ad
   await assertFails(custDb.collection("admin_notifications").get());
   await assertSucceeds(staffDb.collection("admin_notifications").get());
   await assertSucceeds(
-    adminDb.collection("admin_notifications").doc("adm_ntf_1").update({
-      read: true,
-    })
+    adminDb.collection("admin_notifications").doc("adm_ntf_1").delete()
   );
 
-  // Admin creates a categorized user notification
+  // Admin creates a categorized user notification, and recipient can auto-delete it upon reading
   await assertSucceeds(
     adminDb.collection("users").doc(staffUid).collection("notifications").doc("ntf_hired").set({
       titleAr: "تم توظيفكِ في رَفِيف",
@@ -669,6 +667,9 @@ test("Granular hiring permissions, category delete/restore, lastEntryApp, and ad
       read: false,
       createdAt: ts,
     })
+  );
+  await assertSucceeds(
+    staffDb.collection("users").doc(staffUid).collection("notifications").doc("ntf_hired").delete()
   );
 });
 
