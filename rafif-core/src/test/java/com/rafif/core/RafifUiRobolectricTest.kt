@@ -451,4 +451,84 @@ class RafifUiRobolectricTest {
         composeTestRule.onNodeWithTag("captain_notifications_button").performClick()
         assertTrue(opened)
     }
+
+    @Test
+    fun adminProductsTabSupportsSingleDialogAndBatchDelete() {
+        val singleDeleted = mutableListOf<String>()
+        var batchDeleted: List<String> = emptyList()
+        val twoProducts = products.take(2)
+        val firstId = twoProducts.first().id
+
+        composeTestRule.setContent {
+            RafifTheme(isArabic = false) {
+                AdminAppScreen(
+                    isArabic = false,
+                    reducedMotion = true,
+                    showRoleSwitcher = false,
+                    isAdminUser = true,
+                    isSuperAdmin = true,
+                    currentAppRole = AppRole.ADMIN,
+                    currentAdminRole = AdminRole.SUPER_ADMIN,
+                    products = twoProducts,
+                    categories = categories,
+                    banners = banners,
+                    orders = emptyList(),
+                    captains = captains,
+                    coupons = coupons,
+                    users = emptyList(),
+                    reviews = emptyList(),
+                    complaints = emptyList(),
+                    admins = emptyList(),
+                    inventoryLogs = emptyList(),
+                    auditLogs = emptyList(),
+                    systemSettings = SystemSettings.default(),
+                    onSelectAppRole = {},
+                    onSelectAdminRole = {},
+                    onSeedCatalog = {},
+                    onSaveProduct = {},
+                    onDeleteProduct = { singleDeleted.add(it) },
+                    onDeleteProducts = { batchDeleted = it },
+                    onSaveCategory = {},
+                    onSaveCoupon = {},
+                    onSaveBanner = {},
+                    onBroadcastNotification = { _, _, _, _ -> },
+                    onUpdateOrder = { _, _, _, _ -> },
+                    onSaveCaptain = {},
+                    onUpdateUserStatus = { _, _ -> },
+                    onResolveComplaint = { _, _, _ -> },
+                    onModerateReview = { _, _ -> },
+                    onDeleteReview = {},
+                    onSaveAdminMember = { _, _ -> },
+                    onSaveSystemSettings = {},
+                    onSignOut = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("admin_tab_products").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // 1. Delete via card button + confirmation dialog
+        composeTestRule.onNodeWithTag("delete_product_$firstId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("confirm_delete_product_button").performClick()
+        assertEquals(listOf(firstId), singleDeleted)
+
+        // 2. Delete via Edit Product dialog button + confirmation dialog
+        composeTestRule.onNodeWithTag("edit_product_$firstId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dialog_delete_product_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("confirm_delete_product_button").performClick()
+        assertEquals(2, singleDeleted.size)
+
+        // 3. Batch select & delete all
+        composeTestRule.onNodeWithTag("toggle_product_select_mode").performClick()
+        composeTestRule.onNodeWithTag("select_all_products_button").performClick()
+        composeTestRule.onNodeWithTag("bulk_delete_products_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("confirm_bulk_delete_products_button").performClick()
+        assertEquals(twoProducts.map { it.id }, batchDeleted)
+    }
 }

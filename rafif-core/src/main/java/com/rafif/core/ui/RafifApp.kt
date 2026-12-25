@@ -518,6 +518,7 @@ private fun RafifWorkspace(
                         onSeedCatalog = { viewModel.seedCatalog() },
                         onSaveProduct = { viewModel.saveProduct(it) },
                         onDeleteProduct = { viewModel.deleteProduct(it) },
+                        onDeleteProducts = { viewModel.deleteProducts(it) },
                         onSaveCategory = { viewModel.saveCategory(it) },
                         onDeleteCategory = { viewModel.deleteCategory(it) },
                         onRestoreDefaultCategories = { viewModel.restoreDefaultCategories(it) },

@@ -275,6 +275,28 @@ suspend fun RafifRepository.deleteProduct(productId: String, actorEmail: String 
     }
 }
 
+suspend fun RafifRepository.deleteProducts(productIds: List<String>, actorEmail: String = "", actorRole: String = "PRODUCT_MANAGER"): Result<Int> {
+    val docPath = "products"
+    return try {
+        requireUserId()
+        val distinct = productIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        distinct.chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { pid ->
+                batch.delete(db.collection("products").document(pid))
+            }
+            batch.commit().await()
+        }
+        recordAuditLog(actorEmail, actorRole, "DELETE_PRODUCTS_BATCH", "products", "batch_${distinct.size}", "Deleted ${distinct.size} products")
+        Result.success(distinct.size)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+    }
+}
+
 suspend fun RafifRepository.saveCategory(category: Category, actorEmail: String = "", actorRole: String = "PRODUCT_MANAGER"): Result<Unit> {
     var docPath = "categories"
     return try {

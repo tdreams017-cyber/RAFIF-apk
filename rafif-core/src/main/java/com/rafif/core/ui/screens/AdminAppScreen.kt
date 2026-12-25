@@ -3,6 +3,7 @@ package com.rafif.core.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,25 +34,31 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -176,6 +183,7 @@ fun AdminAppScreen(
     onSeedCatalog: () -> Unit,
     onSaveProduct: (Product) -> Unit,
     onDeleteProduct: (String) -> Unit,
+    onDeleteProducts: (List<String>) -> Unit = { ids -> ids.forEach(onDeleteProduct) },
     onSaveCategory: (Category) -> Unit,
     onDeleteCategory: (String) -> Unit = {},
     onRestoreDefaultCategories: (Boolean) -> Unit = {},
@@ -213,6 +221,11 @@ fun AdminAppScreen(
     var orderFilter by remember { mutableStateOf("ALL") }
     var showProductDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
+    var productToDelete by remember { mutableStateOf<Product?>(null) }
+    var productSearchQuery by remember { mutableStateOf("") }
+    var productSelectMode by remember { mutableStateOf(false) }
+    var selectedProductIds by remember { mutableStateOf(setOf<String>()) }
+    var showBulkDeleteProductsDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var categoryToDelete by remember { mutableStateOf<Category?>(null) }
@@ -605,6 +618,15 @@ fun AdminAppScreen(
             }
 
             AdminTab.PRODUCTS -> {
+                val filteredProducts = remember(products, productSearchQuery) {
+                    val q = productSearchQuery.trim().lowercase()
+                    if (q.isEmpty()) products
+                    else products.filter {
+                        it.nameAr.lowercase().contains(q) ||
+                            it.nameEn.lowercase().contains(q) ||
+                            it.categoryId.lowercase().contains(q)
+                    }
+                }
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -613,36 +635,185 @@ fun AdminAppScreen(
                         item { PermissionNoticeCard(isArabic, if (isArabic) "المنتجات والأقسام" else "Products & Categories") }
                     } else {
                         item {
-                            RafifPrimaryButton(
-                                text = if (isArabic) "+ إضافة منتج جديد" else "+ Add New Product",
-                                icon = Icons.Rounded.Add,
-                                onClick = { editingProduct = null; showProductDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RafifPrimaryButton(
+                                    text = if (isArabic) "+ إضافة منتج جديد" else "+ Add New Product",
+                                    icon = Icons.Rounded.Add,
+                                    onClick = { editingProduct = null; showProductDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = productSearchQuery,
+                                    onValueChange = { productSearchQuery = it },
+                                    placeholder = {
+                                        Text(if (isArabic) "بحث عن منتج لحذفه أو تعديله..." else "Search products to edit or delete...")
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Search, contentDescription = null, tint = DeepRaspberry)
+                                    },
+                                    trailingIcon = {
+                                        if (productSearchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { productSearchQuery = "" }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = if (isArabic) "مسح البحث" else "Clear search")
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("admin_product_search_input")
+                                )
+                                if (products.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                productSelectMode = !productSelectMode
+                                                if (!productSelectMode) selectedProductIds = emptySet()
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, if (productSelectMode) DeepRaspberry else SoftBorder),
+                                            modifier = Modifier.testTag("toggle_product_select_mode")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (productSelectMode) Icons.Rounded.Close else Icons.Rounded.Checklist,
+                                                contentDescription = null,
+                                                tint = DeepRaspberry,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = if (productSelectMode) {
+                                                    if (isArabic) "إلغاء التحديد" else "Cancel Select"
+                                                } else {
+                                                    if (isArabic) "تحديد للحذف" else "Select to Delete"
+                                                },
+                                                color = DeepRaspberry
+                                            )
+                                        }
+                                        if (productSelectMode) {
+                                            TextButton(
+                                                onClick = {
+                                                    val visibleIds = filteredProducts.map { it.id }.toSet()
+                                                    selectedProductIds = if (selectedProductIds.containsAll(visibleIds) && visibleIds.isNotEmpty()) {
+                                                        emptySet()
+                                                    } else {
+                                                        visibleIds
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("select_all_products_button")
+                                            ) {
+                                                Text(
+                                                    if (isArabic) "تحديد الكل (${filteredProducts.size})" else "Select All (${filteredProducts.size})",
+                                                    color = DeepPlum
+                                                )
+                                            }
+                                            Spacer(Modifier.weight(1f))
+                                            if (selectedProductIds.isNotEmpty()) {
+                                                OutlinedButton(
+                                                    onClick = { showBulkDeleteProductsDialog = true },
+                                                    shape = RoundedCornerShape(50),
+                                                    border = BorderStroke(1.dp, ErrorCrimson),
+                                                    modifier = Modifier.testTag("bulk_delete_products_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteSweep,
+                                                        contentDescription = null,
+                                                        tint = ErrorCrimson,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = if (isArabic) "حذف (${selectedProductIds.size})" else "Delete (${selectedProductIds.size})",
+                                                        color = ErrorCrimson,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    items(products, key = { it.id }) { p ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = PureWhite,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SoftBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    if (filteredProducts.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = PureWhite,
+                                border = BorderStroke(1.dp, SoftBorder),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                RafifImage(p.imageKey, p.nameEn, modifier = Modifier.size(62.dp).clip(RoundedCornerShape(12.dp)))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(if (isArabic) p.nameAr else p.nameEn, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = DeepPlum, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${formatIqd(p.priceIqd, isArabic)} • ${if (isArabic) "المخزون:" else "Stock:"} ${p.stock} • ${productTagLabel(p.tag, isArabic)}", style = MaterialTheme.typography.bodySmall, color = DeepRaspberry)
-                                }
-                                if (canManageProducts) {
-                                    IconButton(onClick = { editingProduct = p; showProductDialog = true }) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = DeepPlum)
+                                Text(
+                                    text = if (isArabic) "لا توجد منتجات حالياً" else "No products found",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MutedMauve,
+                                    modifier = Modifier.padding(20.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredProducts, key = { it.id }) { p ->
+                            val isSelected = selectedProductIds.contains(p.id)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (isSelected) ErrorSoft.copy(alpha = 0.65f) else PureWhite,
+                                border = BorderStroke(1.dp, if (isSelected) ErrorCrimson else SoftBorder),
+                                modifier = Modifier.then(
+                                    if (productSelectMode && canManageProducts) {
+                                        Modifier.clickable {
+                                            selectedProductIds = if (isSelected) selectedProductIds - p.id else selectedProductIds + p.id
+                                        }
+                                    } else Modifier
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (productSelectMode && canManageProducts) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { checked ->
+                                                selectedProductIds = if (checked) selectedProductIds + p.id else selectedProductIds - p.id
+                                            },
+                                            colors = CheckboxDefaults.colors(checkedColor = ErrorCrimson),
+                                            modifier = Modifier.testTag("select_product_${p.id}")
+                                        )
                                     }
-                                    IconButton(onClick = { onDeleteProduct(p.id) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = ErrorCrimson)
+                                    RafifImage(p.imageKey, p.nameEn, modifier = Modifier.size(62.dp).clip(RoundedCornerShape(12.dp)))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            if (isArabic) p.nameAr else p.nameEn,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = DeepPlum,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${formatIqd(p.priceIqd, isArabic)} • ${if (isArabic) "المخزون:" else "Stock:"} ${p.stock} • ${productTagLabel(p.tag, isArabic)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = DeepRaspberry
+                                        )
+                                    }
+                                    if (canManageProducts && !productSelectMode) {
+                                        IconButton(
+                                            onClick = { editingProduct = p; showProductDialog = true },
+                                            modifier = Modifier.testTag("edit_product_${p.id}")
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = if (isArabic) "تعديل المنتج" else "Edit Product", tint = DeepPlum)
+                                        }
+                                        IconButton(
+                                            onClick = { productToDelete = p },
+                                            modifier = Modifier.testTag("delete_product_${p.id}")
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = if (isArabic) "حذف المنتج" else "Delete Product", tint = ErrorCrimson)
+                                        }
                                     }
                                 }
                             }
@@ -1016,6 +1187,32 @@ fun AdminAppScreen(
                             )
                         }
                     }
+                    if (initial != null && canManageProducts) {
+                        OutlinedButton(
+                            onClick = {
+                                showProductDialog = false
+                                productToDelete = initial
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, ErrorCrimson),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dialog_delete_product_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = ErrorCrimson,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isArabic) "حذف هذا المنتج نهائياً" else "Delete This Product",
+                                color = ErrorCrimson,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1132,6 +1329,78 @@ fun AdminAppScreen(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { assignOrder = null }) { Text(if (isArabic) "إغلاق" else "Close") } }
+        )
+    }
+
+    productToDelete?.let { prod ->
+        AlertDialog(
+            onDismissRequest = { productToDelete = null },
+            title = { Text(if (isArabic) "تأكيد حذف المنتج" else "Delete Product") },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    RafifImage(
+                        imageKey = prod.imageKey,
+                        contentDescription = if (isArabic) prod.nameAr else prod.nameEn,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (isArabic) "هل تريدين حذف «${prod.nameAr}» نهائياً؟" else "Permanently delete \"${prod.nameEn}\"?",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = DeepPlum
+                        )
+                        Text(
+                            text = if (isArabic) "سيتم إزالة المنتج من المتجر ولا يمكن التراجع عن ذلك." else "This removes the product from the store.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedMauve
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteProduct(prod.id)
+                        selectedProductIds = selectedProductIds - prod.id
+                        productToDelete = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_product_button")
+                ) { Text(if (isArabic) "حذف نهائي" else "Delete", color = ErrorCrimson, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { productToDelete = null }) { Text(if (isArabic) "إلغاء" else "Cancel") }
+            }
+        )
+    }
+
+    if (showBulkDeleteProductsDialog && selectedProductIds.isNotEmpty()) {
+        val count = selectedProductIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteProductsDialog = false },
+            title = { Text(if (isArabic) "حذف المنتجات المحددة" else "Delete Selected Products") },
+            text = {
+                Text(
+                    if (isArabic) "هل تريدين حذف $count منتجات محددة نهائياً من المتجر؟"
+                    else "Permanently delete $count selected products from the store?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteProducts(selectedProductIds.toList())
+                        selectedProductIds = emptySet()
+                        productSelectMode = false
+                        showBulkDeleteProductsDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_bulk_delete_products_button")
+                ) { Text(if (isArabic) "حذف الكل ($count)" else "Delete ($count)", color = ErrorCrimson, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteProductsDialog = false }) { Text(if (isArabic) "إلغاء" else "Cancel") }
+            }
         )
     }
 

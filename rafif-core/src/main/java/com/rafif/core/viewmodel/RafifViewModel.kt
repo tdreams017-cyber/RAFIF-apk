@@ -34,6 +34,7 @@ import com.rafif.core.data.broadcastNotification
 import com.rafif.core.data.captainUpdateDelivery
 import com.rafif.core.data.deleteCategory
 import com.rafif.core.data.deleteProduct
+import com.rafif.core.data.deleteProducts
 import com.rafif.core.data.deleteReview
 import com.rafif.core.data.ensureCaptainProfile
 import com.rafif.core.data.moderateReview
@@ -136,6 +137,9 @@ class RafifViewModel(
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    private val _deletedFallbackProductIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _allowEmptyProductsAfterDelete = MutableStateFlow(false)
+
     private val fallbackCategories = SeedCatalog.categories.map { (id, cat, _) -> cat.copy(id = id) }
     private val fallbackProducts = SeedCatalog.products.map { (id, p) -> p.copy(id = id) }
     private val fallbackBanners = SeedCatalog.banners.map { (id, b) -> b.copy(id = id) }
@@ -211,8 +215,17 @@ class RafifViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), fallbackCategories)
 
     val products: StateFlow<List<Product>> =
-        repository.observeProducts()
-            .map { list -> if (list.isEmpty()) fallbackProducts else list }
+        combine(
+            repository.observeProducts(),
+            _deletedFallbackProductIds,
+            _allowEmptyProductsAfterDelete
+        ) { list, deletedFallbacks, allowEmpty ->
+            when {
+                list.isNotEmpty() -> list
+                allowEmpty -> emptyList()
+                else -> fallbackProducts.filterNot { it.id in deletedFallbacks }
+            }
+        }
             .catch { emit(fallbackProducts) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), fallbackProducts)
 
@@ -750,7 +763,10 @@ class RafifViewModel(
     fun saveProduct(product: Product) {
         viewModelScope.launch {
             repository.saveProduct(product, userEmail, effectiveAdminRole.value.name)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ المنتج بنجاح" else "Product saved") }
+                .onSuccess {
+                    _allowEmptyProductsAfterDelete.value = false
+                    _toastEvents.tryEmit(if (_isArabic.value) "تم حفظ المنتج بنجاح" else "Product saved")
+                }
                 .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حفظ المنتج", "Could not save product")) }
         }
     }
@@ -758,8 +774,28 @@ class RafifViewModel(
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
             repository.deleteProduct(productId, userEmail, effectiveAdminRole.value.name)
-                .onSuccess { _toastEvents.tryEmit(if (_isArabic.value) "تم حذف المنتج" else "Product deleted") }
+                .onSuccess {
+                    _deletedFallbackProductIds.value = _deletedFallbackProductIds.value + productId
+                    _allowEmptyProductsAfterDelete.value = true
+                    _toastEvents.tryEmit(if (_isArabic.value) "تم حذف المنتج بنجاح" else "Product deleted")
+                }
                 .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حذف المنتج", "Could not delete product")) }
+        }
+    }
+
+    fun deleteProducts(productIds: List<String>) {
+        if (productIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteProducts(productIds, userEmail, effectiveAdminRole.value.name)
+                .onSuccess { count ->
+                    _deletedFallbackProductIds.value = _deletedFallbackProductIds.value + productIds
+                    _allowEmptyProductsAfterDelete.value = true
+                    _toastEvents.tryEmit(
+                        if (_isArabic.value) "تم حذف $count منتجات بنجاح"
+                        else "Deleted $count products"
+                    )
+                }
+                .onFailure { _toastEvents.tryEmit(friendlyError(it, "تعذّر حذف المنتجات", "Could not delete products")) }
         }
     }
 
@@ -973,6 +1009,8 @@ class RafifViewModel(
         viewModelScope.launch {
             repository.seedCatalogToFirestore(userEmail)
                 .onSuccess {
+                    _deletedFallbackProductIds.value = emptySet()
+                    _allowEmptyProductsAfterDelete.value = false
                     _toastEvents.tryEmit(
                         if (_isArabic.value) "تم تحميل التشكيلة الكاملة وإعدادات المتجر بنجاح"
                         else "Starter boutique collection & settings loaded"
